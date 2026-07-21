@@ -1,6 +1,6 @@
 /** Expenses — record and track pharmacy spending. CRUD + filters + KPIs + CSV. */
 import { watch, create, update, softDelete, toIso, toDate, commitLocal } from "../repo.js";
-import { el, table, searchInput, toolbar, money, fmtDate, badge, loading, formModal, confirmDialog, toast, iconButton, ICON, filterSelect, downloadCSV } from "../ui.js";
+import { el, table, searchInput, toolbar, money, fmtDate, badge, loading, formModal, confirmDialog, toast, iconButton, ICON, filterSelect, downloadCSV, periodPicker } from "../ui.js";
 import { t } from "../i18n.js";
 
 const CATEGORIES = ["Rent", "Salaries & wages", "Utilities", "Transport & delivery", "Equipment & maintenance", "Licenses & fees", "Marketing", "Bank charges", "Petty cash", "Miscellaneous"];
@@ -49,12 +49,14 @@ export default function render(outlet, ctx) {
   const search = searchInput(t("exp.searchPh"), (v) => { q = v; paint(); });
   const catFilter = filterSelect([{ value: "", label: t("exp.allCategories") }, ...CATEGORIES.map((c) => ({ value: c, label: c }))], "", (v) => { category = v; paint(); }, t("exp.colCategory"));
   const payFilter = filterSelect([{ value: "", label: t("exp.allPayments") }, ...PAYMENTS.map((p) => ({ value: p, label: p }))], "", (v) => { payment = v; paint(); }, t("exp.colPayment"));
+  // Filter expenses by their expense date (All / Today / week / month / custom).
+  const periodPick = periodPicker(() => paint());
   const exportBtn = iconButton('<path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>', t("common.export"), doExport);
 
   const kpiHost = el("div", {});
   const listHost = el("div", {}, loading());
   outlet.append(el("div", { class: "space-y-5" }, [
-    toolbar(t("exp.title"), el("div", { class: "flex flex-wrap items-center gap-2" }, [search, catFilter, payFilter, exportBtn, addBtn])),
+    toolbar(t("exp.title"), el("div", { class: "flex flex-wrap items-center gap-2" }, [search, catFilter, payFilter, periodPick.node, exportBtn, addBtn])),
     kpiHost, listHost,
   ]));
 
@@ -63,6 +65,7 @@ export default function render(outlet, ctx) {
       .filter((e) => !q || [e.paidTo, e.referenceNo, e.description, e.category].some((x) => (x || "").toLowerCase().includes(q)))
       .filter((e) => !category || e.category === category)
       .filter((e) => !payment || e.paymentMethod === payment)
+      .filter((e) => periodPick.inRange(toDate(e.date)))
       .sort((a, b) => (toDate(b.date)?.getTime() || 0) - (toDate(a.date)?.getTime() || 0));
   }
 

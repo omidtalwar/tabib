@@ -1,6 +1,6 @@
 /** Drugs / Catalog — live list + create/edit/restock/soft-delete. */
 import { watch, create, update, softDelete, recordAdjustment, commitRestock, newBatch, uuid, readAll, where, toDate, toIso, commitLocal } from "../repo.js";
-import { el, table, searchInput, toolbar, badge, money, fmtDate, fmtDateGreg, stockStatus, expiryStatus, loading, formModal, modal, confirmDialog, toast, iconButton, ICON, filterSelect } from "../ui.js";
+import { el, table, searchInput, toolbar, badge, money, fmtDate, fmtDateGreg, stockStatus, expiryStatus, loading, formModal, modal, confirmDialog, toast, iconButton, ICON, filterSelect, periodPicker } from "../ui.js";
 import { t } from "../i18n.js";
 
 // Full therapeutic category list. Keep these strings identical to the Flutter
@@ -109,7 +109,9 @@ export default function render(outlet, ctx) {
           lastSyncedAt: new Date().toISOString(),
         };
         if (existing) await commitLocal(update(pid, "drugs", existing.firestoreId || existing.id, payload));
-        else await commitLocal(create(pid, "drugs", { ...payload, isActive: true }));
+        // Stamp createdAt on new drugs so the "date added" filter can find them
+        // (mirrors the app's DrugIsar.createdAt).
+        else await commitLocal(create(pid, "drugs", { ...payload, isActive: true, createdAt: new Date().toISOString() }));
       },
     });
     if (ok) toast(existing ? t("drugs.updated") : t("drugs.added"), { type: "ok" });
@@ -232,8 +234,11 @@ export default function render(outlet, ctx) {
   const statusFilter = filterSelect(
     [{ value: "", label: t("drugs.allStock") }, { value: "in", label: t("status.in") }, { value: "low", label: t("status.low") }, { value: "out", label: t("status.out") }, { value: "controlled", label: t("status.controlled") }],
     "", (v) => { status = v; paint(); }, t("drugs.colStock"));
+  // Filter the catalog by when each drug was added (its createdAt). Default is
+  // "All" so nothing is hidden until the user narrows it.
+  const periodPick = periodPicker(() => paint());
 
-  const controls = el("div", { class: "flex flex-wrap items-center gap-2" }, [search, catFilter, statusFilter, addBtn]);
+  const controls = el("div", { class: "flex flex-wrap items-center gap-2" }, [search, catFilter, statusFilter, periodPick.node, addBtn]);
   const listHost = el("div", {}, loading());
   outlet.append(el("div", { class: "space-y-5" }, [toolbar(t("drugs.title"), controls), listHost]));
 
@@ -267,6 +272,7 @@ export default function render(outlet, ctx) {
     const rows = drugs.filter((d) => d.isActive !== false)
       .filter((d) => !q || [d.name, d.genericName, d.brand, d.barcode].some((x) => (x || "").toLowerCase().includes(q)))
       .filter((d) => !category || d.category === category)
+      .filter((d) => periodPick.inRange(toDate(d.createdAt)))
       .filter((d) => {
         if (!status) return true;
         if (status === "controlled") return !!d.isControlled;

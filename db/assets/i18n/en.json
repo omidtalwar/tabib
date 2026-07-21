@@ -199,6 +199,8 @@
   "sales.colWhen": "When",
   "sales.empty": "No sales yet",
   "sales.emptyHint": "Start a new sale with the button above.",
+  "sales.summaryCount": "{n} sales",
+  "sales.summaryTotal": "Total: {total}",
   "sales.searchPh": "Search receipt or patient…",
   "sales.posTitle": "New sale",
   "sales.posSearch": "Search a drug to add…",

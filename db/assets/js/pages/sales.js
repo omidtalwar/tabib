@@ -1,6 +1,6 @@
 /** Sales — history + POS (atomic, offline-capable sale via commitSale). */
 import { watch, commitSale, commitReturn, update, create, uuid, toDate, commitLocal, readPharmacy, fefoAllocate } from "../repo.js";
-import { el, table, searchInput, toolbar, money, fmtDate, badge, loading, toast, confirmDialog, formModal, printContent, iconButton, esc, withButtonLoading } from "../ui.js";
+import { el, table, searchInput, toolbar, money, fmtDate, badge, loading, toast, confirmDialog, formModal, printContent, iconButton, esc, withButtonLoading, periodPicker } from "../ui.js";
 import { t } from "../i18n.js";
 
 const PAYMENTS = ["cash", "card", "insurance", "credit"];
@@ -22,6 +22,10 @@ export default function render(outlet, ctx) {
 
   const root = el("div", { class: "space-y-5" });
   outlet.append(root);
+
+  // Date filter for the history list. Created once so it keeps its state across
+  // repaints; only re-renders the list (in history mode) when it changes.
+  const periodPick = periodPicker(() => { if (mode === "history") paint(); });
 
   function totals() {
     const subtotal = cart.reduce((a, c) => a + c.unitPrice * c.quantity, 0);
@@ -257,8 +261,16 @@ export default function render(outlet, ctx) {
   }
 
   function historyView() {
-    const rows = (sales || []).slice().sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
-    return table([
+    const rows = (sales || []).slice()
+      .filter((s) => periodPick.inRange(toDate(s.createdAt)))
+      .sort((a, b) => (toDate(b.createdAt)?.getTime() || 0) - (toDate(a.createdAt)?.getTime() || 0));
+    // Small summary for the selected period: count + revenue total.
+    const periodTotal = rows.reduce((a, s) => a + (Number(s.total) || 0), 0);
+    const summary = el("div", { class: "flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-soft" }, [
+      el("span", {}, t("sales.summaryCount", { n: rows.length })),
+      el("span", { class: "font-semibold text-ink" }, t("sales.summaryTotal", { total: money(periodTotal) })),
+    ]);
+    return el("div", { class: "space-y-3" }, [summary, table([
       { label: t("sales.colReceipt"), render: (s) => s.receiptNumber || (s.firestoreId || "").slice(0, 8) || "—" },
       { label: t("sales.colPatient"), render: (s) => s.patientName || "—" },
       { label: t("sales.colItems"), render: (s) => { try { return String(JSON.parse(s.itemsJson || "[]").length); } catch { return "0"; } } },
@@ -269,15 +281,16 @@ export default function render(outlet, ctx) {
         iconButton('<path d="M6 9V3h12v6M6 18H4v-5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5h-2M8 14h8v7H8z"/>', t("rcp.print"), () => printReceipt(s), { color: "blue" }),
         s.returned ? el("span", { class: "self-center", html: badge(t("ret.returned"), "muted") }) : iconButton('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v3"/>', t("ret.action"), () => returnSale(s), { color: "red" }),
       ]) },
-    ], rows, { empty: t("sales.empty"), emptyHint: t("sales.emptyHint") });
+    ], rows, { empty: t("sales.empty"), emptyHint: t("sales.emptyHint") })]);
   }
 
   function paint() {
-    const toggle = mode === "pos"
-      ? el("button", { class: "btn-ghost", onclick: () => { mode = "history"; paint(); } }, t("sales.back"))
-      : el("button", { class: "btn-primary", onclick: () => { mode = "pos"; paint(); } }, "+ " + t("sales.newSale"));
+    const newSaleBtn = el("button", { class: "btn-primary", onclick: () => { mode = "pos"; paint(); } }, "+ " + t("sales.newSale"));
+    const backBtn = el("button", { class: "btn-ghost", onclick: () => { mode = "history"; paint(); } }, t("sales.back"));
+    // In history mode the toolbar carries the period filter + New sale button.
+    const right = mode === "pos" ? backBtn : el("div", { class: "flex flex-wrap items-center gap-2" }, [periodPick.node, newSaleBtn]);
     root.replaceChildren(
-      toolbar(mode === "pos" ? t("sales.posTitle") : t("sales.title"), toggle),
+      toolbar(mode === "pos" ? t("sales.posTitle") : t("sales.title"), right),
       mode === "pos" ? posView() : (sales == null ? loading() : historyView())
     );
   }

@@ -492,6 +492,68 @@ export function filterSelect(options, value, onChange, ariaLabel = "Filter") {
   }));
 }
 
+/**
+ * Reusable period picker: All / Today / Last 7 days / This month / Custom range
+ * (Shamsi date pickers) — the same set the Dashboard uses. Create it ONCE
+ * (outside your paint/render loop) and reuse `.node`; it keeps its own state.
+ *
+ *   const pick = periodPicker(() => paint());       // re-render on change
+ *   rows.filter((r) => pick.inRange(toDate(r.date)))
+ *
+ * Returns { node, preset, range(), inRange(date) }. `inRange` takes a JS Date
+ * (use repo.toDate on the raw field) and returns true when it falls in the
+ * selected window; "All" always returns true. Default preset is "all" so lists
+ * show everything until the user narrows them.
+ */
+export function periodPicker(onChange, { value = "all" } = {}) {
+  let preset = value;
+  let fromPick = null, toPick = null;
+  const host = el("div", { class: "flex flex-wrap items-center gap-2" });
+  const presets = [
+    { value: "all", label: t("rep.presetAll") },
+    { value: "today", label: t("rep.presetToday") },
+    { value: "week", label: t("rep.presetWeek") },
+    { value: "month", label: t("rep.presetMonth") },
+    { value: "custom", label: t("rep.presetCustom") },
+  ];
+  function build() {
+    const sel = filterSelect(presets, preset, (v) => { preset = v; build(); onChange && onChange(); }, t("dash.period"));
+    const kids = [sel];
+    if (preset === "custom") {
+      fromPick = shamsiDate(fromPick && fromPick.value());
+      toPick = shamsiDate(toPick && toPick.value());
+      kids.push(el("div", { class: "flex flex-wrap items-center gap-2" }, [
+        el("span", { class: "text-xs text-soft" }, t("rep.from")), fromPick.node,
+        el("span", { class: "text-xs text-soft" }, t("rep.to")), toPick.node,
+        el("button", { class: "btn-ghost", onclick: () => onChange && onChange() }, t("common.apply")),
+      ]));
+    }
+    host.replaceChildren(...kids);
+  }
+  build();
+  function range() {
+    const now = new Date();
+    const sod = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    let from = null, to = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    if (preset === "today") from = sod(now);
+    else if (preset === "week") { from = sod(now); from.setDate(from.getDate() - 6); }
+    else if (preset === "month") from = new Date(now.getFullYear(), now.getMonth(), 1);
+    else if (preset === "custom") {
+      const f = fromPick && fromPick.value(); const tv = toPick && toPick.value();
+      from = f ? new Date(f) : null;
+      to = tv ? new Date(new Date(tv).setHours(23, 59, 59, 999)) : to;
+    }
+    return { from, to };
+  }
+  function inRange(date) {
+    if (preset === "all") return true;
+    if (!(date instanceof Date) || isNaN(date.getTime())) return false;
+    const { from, to } = range();
+    return (!from || date >= from) && (!to || date <= to);
+  }
+  return { node: host, get preset() { return preset; }, range, inRange };
+}
+
 /* Section header row with a title and optional right-side node. */
 export function toolbar(title, right) {
   return el("div", { class: "flex flex-wrap items-center justify-between gap-3" }, [

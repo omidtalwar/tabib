@@ -186,6 +186,8 @@
   "sales.colWhen": "زمان",
   "sales.empty": "هنوز فروشی نیست",
   "sales.emptyHint": "با دکمه بالا یک فروش جدید شروع کنید.",
+  "sales.summaryCount": "{n} فروش",
+  "sales.summaryTotal": "مجموع: {total}",
   "sales.searchPh": "جستجوی رسید یا مریض…",
   "sales.posTitle": "فروش جدید",
   "sales.posSearch": "دارو را برای افزودن جستجو کنید…",

@@ -186,6 +186,8 @@
   "sales.colWhen": "وخت",
   "sales.empty": "لا پلور نشته",
   "sales.emptyHint": "د پورتنۍ تڼۍ سره نوی پلور پیل کړئ.",
+  "sales.summaryCount": "{n} پلور",
+  "sales.summaryTotal": "ټول: {total}",
   "sales.searchPh": "د رسید یا ناروغ لټون…",
   "sales.posTitle": "نوی پلور",
   "sales.posSearch": "د اضافه کولو لپاره درمل ولټوئ…",
