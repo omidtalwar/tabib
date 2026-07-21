@@ -18,7 +18,9 @@ import {
   orderBy,
   limit as qlimit,
   onSnapshot,
+  getDoc,
   getDocs,
+  getDocsFromCache,
   addDoc,
   setDoc,
   updateDoc,
@@ -55,7 +57,7 @@ export function callFn(name, data) {
 
 /** List pharmacies owned by a user → [{ id, name }]. Rules allow owners to list. */
 export async function listOwnedPharmacies(uid) {
-  const snap = await getDocs(query(collection(db, "pharmacies"), where("ownerUid", "==", uid)));
+  const snap = await getDocsResilient(query(collection(db, "pharmacies"), where("ownerUid", "==", uid)));
   return snap.docs.map((d) => ({ id: d.id, name: d.data().name || d.data().pharmacyName || d.id }));
 }
 
@@ -100,6 +102,76 @@ export function toIso(value) {
   return d ? d.toISOString() : null;
 }
 
+/** Human-readable auto batch number, mirrors the app's PurchaseRepository. */
+function genBatchNumber() {
+  const n = new Date();
+  const p = (x) => String(x).padStart(2, "0");
+  const tail = String(Date.now() % 10000).padStart(4, "0");
+  return `B${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${tail}`;
+}
+
+/**
+ * Build a stock-batch document that mirrors the app's BatchIsar.toMap() shape.
+ * A drug's stockQuantity is the SUM of its batches; sales consume batches
+ * first-expiry-first-out. Keeping the web writing real `batches` docs is what
+ * stops the app (which derives stock from batches) from overwriting web stock.
+ */
+export function newBatch(drugId, drugName, opts = {}) {
+  const nowIso = new Date().toISOString();
+  const id = opts.firestoreId || uuid();
+  const qty = Math.abs(Number(opts.quantity) || 0);
+  return {
+    id: opts.id ?? Date.now(),
+    firestoreId: id,
+    drugId,
+    drugName: drugName || "",
+    batchNumber: opts.batchNumber || genBatchNumber(),
+    manufactureDate: opts.manufactureDate ? toIso(opts.manufactureDate) : null,
+    expiryDate: opts.expiryDate ? toIso(opts.expiryDate) : null,
+    quantity: qty,
+    initialQuantity: qty,
+    costPrice: Number(opts.costPrice) || 0,
+    sellingPrice: Number(opts.sellingPrice) || 0,
+    supplierId: opts.supplierId || "",
+    purchaseOrderId: opts.purchaseOrderId || "",
+    receivedDate: nowIso,
+    createdAt: nowIso,
+    lastSyncedAt: nowIso,
+    isDirty: false,
+  };
+}
+
+/**
+ * First-expiry-first-out allocation over a drug's batches for a needed quantity.
+ * `batches` = the cached batch docs for one drug. Returns
+ * [{ batchId, batchNumber, quantity, costPrice }] consuming soonest-expiry
+ * (unexpired) batches first. Mirrors BatchRepository.deductFEFO. Best-effort:
+ * if there aren't enough unexpired units it allocates what it can.
+ */
+export function fefoAllocate(batches, needed) {
+  let remaining = Math.abs(Number(needed) || 0);
+  const out = [];
+  const now = Date.now();
+  const sellable = (batches || [])
+    .filter((b) => (Number(b.quantity) || 0) > 0)
+    .filter((b) => { const e = toDate(b.expiryDate); return !e || e.getTime() >= now; })
+    .sort((a, a2) => {
+      const ea = toDate(a.expiryDate), eb = toDate(a2.expiryDate);
+      if (!ea && !eb) return 0;
+      if (!ea) return 1;
+      if (!eb) return -1;
+      return ea - eb;
+    });
+  for (const b of sellable) {
+    if (remaining <= 0) break;
+    const take = Math.min(Number(b.quantity) || 0, remaining);
+    if (take <= 0) continue;
+    out.push({ batchId: b.firestoreId || b.id, batchNumber: b.batchNumber || "", quantity: take, costPrice: Number(b.costPrice) || 0 });
+    remaining -= take;
+  }
+  return out;
+}
+
 /** RFC4122 v4 id — matches the app's Uuid().v4() document ids. */
 export function uuid() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -126,12 +198,47 @@ export function watch(pharmacyId, sub, { constraints = [], onData, onError } = {
   );
 }
 
-/** One-shot read of a collection (e.g. for reports). */
+/** Read the pharmacy profile doc (pharmacies/{id}) → its data, or {}. */
+export async function readPharmacy(pharmacyId) {
+  const s = await getDoc(pharmacyRef(pharmacyId));
+  return s.exists() ? s.data() : {};
+}
+
+/** Merge-patch the pharmacy profile doc (e.g. shared taxRate). */
+export function updatePharmacy(pharmacyId, patch) {
+  return setDoc(pharmacyRef(pharmacyId), patch, { merge: true });
+}
+
+/**
+ * One-shot getDocs that NEVER blocks the UI when the network is down or flaky.
+ *
+ * Plain getDocs() tries the server first; offline it usually falls back to the
+ * cache, but on a *flaky* connection (browser thinks it's online, but requests
+ * hang) it can stall for a long time. So we race the server read against a short
+ * timeout and, on timeout OR any error, serve whatever is in the local
+ * IndexedDB cache. The persistent cache means this returns real data offline —
+ * only a truly empty cache yields an empty result.
+ */
+async function getDocsResilient(q, { timeoutMs = 3500 } = {}) {
+  try {
+    const snap = await Promise.race([
+      getDocs(q),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("getDocs-timeout")), timeoutMs)),
+    ]);
+    return snap;
+  } catch (_e) {
+    // Offline / slow / unavailable → read straight from cache. If the cache is
+    // empty this still resolves (with zero docs) rather than throwing.
+    return getDocsFromCache(q);
+  }
+}
+
+/** One-shot read of a collection (e.g. for reports). Offline-safe (cache fallback). */
 export async function readAll(pharmacyId, sub, constraints = []) {
   const q = constraints.length
     ? query(colRef(pharmacyId, sub), ...constraints)
     : colRef(pharmacyId, sub);
-  const snap = await getDocs(q);
+  const snap = await getDocsResilient(q);
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
@@ -233,7 +340,7 @@ export function txn(fn) {
  * .increment so concurrent decrements from app/web compose correctly.
  *   items: [{ drugId, quantity }, ...]
  */
-export function commitSale(pharmacyId, saleId, salePayload, items) {
+export function commitSale(pharmacyId, saleId, salePayload, items, batchOps = []) {
   const b = writeBatch(db);
   b.set(docRef(pharmacyId, "sales", saleId), { ...salePayload, firestoreId: saleId });
   const now = new Date().toISOString();
@@ -241,6 +348,14 @@ export function commitSale(pharmacyId, saleId, salePayload, items) {
     if (!it.drugId) continue;
     b.update(docRef(pharmacyId, "drugs", it.drugId), {
       stockQuantity: increment(-Math.abs(it.quantity || 0)),
+      lastSyncedAt: now,
+    });
+  }
+  // Decrement the FEFO-allocated batches so the app's per-batch stock matches.
+  for (const op of batchOps) {
+    if (!op.batchId || !op.quantity) continue;
+    b.update(docRef(pharmacyId, "batches", op.batchId), {
+      quantity: increment(-Math.abs(op.quantity)),
       lastSyncedAt: now,
     });
   }
@@ -258,28 +373,68 @@ export function commitPurchase(pharmacyId, purchaseId, payload, items) {
   const now = new Date().toISOString();
   for (const it of items) {
     if (!it.drugId) continue;
-    const patch = { stockQuantity: increment(Math.abs(it.quantity || 0)), lastSyncedAt: now };
+    const qty = Math.abs(Number(it.quantity) || 0);
+    // Create a real stock batch (so the app's FEFO can consume this stock).
+    const batch = newBatch(it.drugId, it.drugName, {
+      batchNumber: it.batchNumber, expiryDate: it.expiryDate, manufactureDate: it.manufactureDate,
+      quantity: qty, costPrice: it.costPrice, sellingPrice: it.sellingPrice,
+      supplierId: payload.supplierId, purchaseOrderId: purchaseId,
+    });
+    b.set(docRef(pharmacyId, "batches", batch.firestoreId), batch);
+    // Cached aggregate + latest price on the drug.
+    const patch = { stockQuantity: increment(qty), lastSyncedAt: now };
     if (it.costPrice != null && it.costPrice !== "") patch.unitPrice = Number(it.costPrice) || 0;
     if (it.batchNumber) patch.batchNumber = it.batchNumber;
-    if (it.expiryDate) patch.expiryDate = it.expiryDate;
+    if (it.expiryDate) patch.expiryDate = toIso(it.expiryDate);
     b.update(docRef(pharmacyId, "drugs", it.drugId), patch);
   }
   return b.commit();
 }
 
-/** Record a stock adjustment (write-off / correction): logs it + applies a signed delta. */
-export function recordAdjustment(pharmacyId, adjId, payload) {
+/**
+ * Restock one drug from the catalog: create a batch AND bump the cached drug
+ * stock, atomically. opts: { quantity, costPrice?, batchNumber?, expiryDate?,
+ * supplierId? }.
+ */
+export function commitRestock(pharmacyId, drugId, drugName, opts) {
   const b = writeBatch(db);
+  const batch = newBatch(drugId, drugName, opts);
+  b.set(docRef(pharmacyId, "batches", batch.firestoreId), batch);
+  const patch = { stockQuantity: increment(batch.quantity), lastSyncedAt: new Date().toISOString() };
+  if (opts.costPrice != null && opts.costPrice !== "") patch.unitPrice = Number(opts.costPrice) || 0;
+  if (opts.batchNumber) patch.batchNumber = opts.batchNumber;
+  if (opts.expiryDate) patch.expiryDate = toIso(opts.expiryDate);
+  b.update(docRef(pharmacyId, "drugs", drugId), patch);
+  return b.commit();
+}
+
+/**
+ * Record a stock adjustment (write-off / correction): logs it + applies a signed
+ * delta to the drug. Also keeps batches in sync: `newBatchDoc` (for additions)
+ * is created, and `batchOps` (signed per-batch deltas, for FEFO removals)
+ * are applied.
+ */
+export function recordAdjustment(pharmacyId, adjId, payload, { batchOps = [], newBatchDoc = null } = {}) {
+  const b = writeBatch(db);
+  const now = new Date().toISOString();
   b.set(docRef(pharmacyId, "stock_adjustments", adjId), { ...payload, firestoreId: adjId });
   b.update(docRef(pharmacyId, "drugs", payload.drugId), {
     stockQuantity: increment(Number(payload.quantity) || 0),
-    lastSyncedAt: new Date().toISOString(),
+    lastSyncedAt: now,
   });
+  if (newBatchDoc) b.set(docRef(pharmacyId, "batches", newBatchDoc.firestoreId), newBatchDoc);
+  for (const op of batchOps) {
+    if (!op.batchId || !op.quantity) continue;
+    b.update(docRef(pharmacyId, "batches", op.batchId), {
+      quantity: increment(Number(op.quantity) || 0),
+      lastSyncedAt: now,
+    });
+  }
   return b.commit();
 }
 
 /** Process a return: write the return doc, restock returned items, mark the sale returned. */
-export function commitReturn(pharmacyId, returnId, payload, items) {
+export function commitReturn(pharmacyId, returnId, payload, items, batchOps = []) {
   const b = writeBatch(db);
   b.set(docRef(pharmacyId, "returns", returnId), { ...payload, firestoreId: returnId });
   const now = new Date().toISOString();
@@ -287,6 +442,19 @@ export function commitReturn(pharmacyId, returnId, payload, items) {
     if (!it.drugId || !it.quantity) continue;
     b.update(docRef(pharmacyId, "drugs", it.drugId), { stockQuantity: increment(Math.abs(it.quantity)), lastSyncedAt: now });
   }
-  if (payload.saleId) b.update(docRef(pharmacyId, "sales", payload.saleId), { returned: true, updatedAt: now });
+  // Restock the exact source batches the sale drew from, when known.
+  for (const op of batchOps) {
+    if (!op.batchId || !op.quantity) continue;
+    b.update(docRef(pharmacyId, "batches", op.batchId), { quantity: increment(Math.abs(op.quantity)), lastSyncedAt: now });
+  }
+  if (payload.saleId) {
+    b.update(docRef(pharmacyId, "sales", payload.saleId), {
+      returned: true,
+      // Accumulate refunded money so the app's netTotal (total − returnedTotal)
+      // matches a return recorded from the web.
+      returnedTotal: increment(Number(payload.total) || 0),
+      updatedAt: now,
+    });
+  }
   return b.commit();
 }

@@ -1,7 +1,7 @@
 /** Settings — access info + backup/restore + reset-local-cache maintenance. */
 import { terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { db } from "../firebase.js";
-import { watch, put, callFn } from "../repo.js";
+import { watch, put, callFn, readPharmacy, updatePharmacy } from "../repo.js";
 import { el, table, confirmDialog, toast, formModal, badge, loadingSpinner, withButtonLoading } from "../ui.js";
 import { t } from "../i18n.js";
 import { exportAndDownload, restoreBackup, assertValidBackup, countDocs, downloadJSON } from "../backup.js";
@@ -178,6 +178,32 @@ function autoBackupCard(pid) {
   return { node, cleanup: unsub };
 }
 
+/** Flat sales-tax card (admin only) — shared with the app via pharmacies/{id}.taxRate. */
+function taxCard(pid) {
+  const input = el("input", {
+    class: "field", type: "number", min: "0", max: "100", step: "0.1",
+    style: "max-width:140px",
+  });
+  readPharmacy(pid).then((p) => { input.value = String(Number(p.taxRate) || 0); }).catch(() => {});
+  async function save(e) {
+    await withButtonLoading(e.currentTarget, async () => {
+      let r = Number(input.value) || 0;
+      r = r < 0 ? 0 : (r > 100 ? 100 : r);
+      input.value = String(r);
+      try { await updatePharmacy(pid, { taxRate: r }); toast(t("set.taxSaved"), { type: "ok" }); }
+      catch { toast(t("set.taxErr"), { type: "error" }); }
+    });
+  }
+  return el("div", { class: "card" }, [
+    el("p", { class: "font-semibold text-ink" }, t("set.taxTitle")),
+    el("p", { class: "mt-1 text-sm text-soft" }, t("set.taxBody")),
+    el("div", { class: "mt-4 flex items-end gap-2" }, [
+      el("label", { class: "block" }, [el("span", { class: "label" }, t("set.taxRate")), input]),
+      el("button", { class: "btn-primary", onclick: save }, t("set.taxSave")),
+    ]),
+  ]);
+}
+
 export default function render(outlet, ctx) {
   const isAdmin = ctx.session.role === "admin";
 
@@ -236,6 +262,7 @@ export default function render(outlet, ctx) {
       staffHost,
     ]);
     sections.push(staff);
+    sections.push(taxCard(pid));
     sections.push(backupCard(pid));
     const auto = autoBackupCard(pid);
     sections.push(auto.node);

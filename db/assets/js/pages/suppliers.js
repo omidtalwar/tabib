@@ -17,6 +17,8 @@ export default function render(outlet, ctx) {
         { name: "phone", label: t("sup.fPhone"), type: "tel" },
         { name: "email", label: t("sup.fEmail"), type: "email" },
         { name: "address", label: t("sup.fAddress"), full: true },
+        { name: "taxId", label: t("sup.fTaxId") },
+        { name: "paymentTerms", label: t("sup.fPaymentTerms"), help: t("sup.fPaymentTermsHelp") },
         { name: "itemsSupplied", label: t("sup.fItems"), help: t("sup.fItemsHelp"), full: true },
         { name: "notes", label: t("sup.fNotes"), type: "textarea", full: true },
       ],
@@ -24,6 +26,7 @@ export default function render(outlet, ctx) {
         const payload = {
           name: d.name, contactName: d.contactName, phone: d.phone, email: d.email,
           address: d.address, notes: d.notes,
+          taxId: d.taxId || "", paymentTerms: d.paymentTerms || "",
           itemsSupplied: (d.itemsSupplied || "").split(",").map((s) => s.trim()).filter(Boolean),
         };
         if (existing) await commitLocal(update(pid, "suppliers", existing.firestoreId || existing.id, payload));

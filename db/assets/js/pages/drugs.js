@@ -1,6 +1,6 @@
 /** Drugs / Catalog — live list + create/edit/restock/soft-delete. */
-import { watch, create, update, softDelete, adjustStock, recordAdjustment, uuid, readAll, toDate, toIso, commitLocal } from "../repo.js";
-import { el, table, searchInput, toolbar, badge, money, fmtDate, fmtDateGreg, stockStatus, expiryStatus, loading, formModal, confirmDialog, toast, iconButton, ICON, filterSelect } from "../ui.js";
+import { watch, create, update, softDelete, recordAdjustment, commitRestock, newBatch, uuid, readAll, where, toDate, toIso, commitLocal } from "../repo.js";
+import { el, table, searchInput, toolbar, badge, money, fmtDate, fmtDateGreg, stockStatus, expiryStatus, loading, formModal, modal, confirmDialog, toast, iconButton, ICON, filterSelect } from "../ui.js";
 import { t } from "../i18n.js";
 
 // Full therapeutic category list. Keep these strings identical to the Flutter
@@ -80,9 +80,13 @@ export default function render(outlet, ctx) {
           icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>' },
         { name: "genericName", label: t("drugs.fGeneric"), section: "_more" },
         { name: "brand", label: t("drugs.fBrand"), section: "_more" },
+        { name: "manufacturer", label: t("drugs.fManufacturer"), section: "_more" },
+        { name: "strength", label: t("drugs.fStrength"), placeholder: t("drugs.fStrengthPh"), section: "_more" },
         { name: "barcode", label: t("drugs.fBarcode"), section: "_more" },
         { name: "unitPrice", label: t("drugs.fUnitPrice"), type: "number", step: "0.01", min: "0", section: "_more" },
         { name: "reorderThreshold", label: t("drugs.fReorder"), type: "number", min: "0", section: "_more" },
+        { name: "maxStock", label: t("drugs.fMaxStock"), type: "number", min: "0", help: t("drugs.fMaxStockHelp"), section: "_more" },
+        { name: "shelfLocation", label: t("drugs.fShelf"), placeholder: t("drugs.fShelfPh"), section: "_more" },
         { name: "description", label: t("drugs.fDescription"), type: "textarea", full: true, section: "_more" },
 
         { name: "_batch", type: "section", label: t("drugs.secBatch"), hint: t("common.optional"), default: hasBatch,
@@ -95,8 +99,10 @@ export default function render(outlet, ctx) {
       onSubmit: async (d) => {
         const payload = {
           name: d.name, genericName: d.genericName, brand: d.brand, category: d.category || DEFAULT_CATEGORY,
+          manufacturer: d.manufacturer || "", strength: d.strength || "", shelfLocation: d.shelfLocation || "",
           barcode: d.barcode, unit: d.unit || "Tablet", description: d.description,
           stockQuantity: d.stockQuantity ?? 0, reorderThreshold: d.reorderThreshold ?? 10,
+          maxStock: d.maxStock ?? 0,
           unitPrice: d.unitPrice ?? 0, sellingPrice: d.sellingPrice ?? 0,
           expiryDate: toIso(d.expiryDate), batchNumber: d.batchNumber,
           supplierId: d.supplierId || "", isControlled: !!d.isControlled,
@@ -120,13 +126,43 @@ export default function render(outlet, ctx) {
         { name: "expiryDate", label: t("drugs.fExpiry"), type: "gdate" },
       ],
       onSubmit: async (v) => {
-        const extra = { lastSyncedAt: new Date().toISOString() };
-        if (v.batchNumber) extra.batchNumber = v.batchNumber;
-        if (v.expiryDate) extra.expiryDate = toIso(v.expiryDate);
-        await commitLocal(adjustStock(pid, d.firestoreId || d.id, Number(v.qty), extra));
+        // Create a real stock batch (so the app's FEFO sees the added stock)
+        // and bump the drug's cached quantity — atomically.
+        await commitLocal(commitRestock(pid, d.firestoreId || d.id, d.name, {
+          quantity: Number(v.qty) || 0,
+          costPrice: d.unitPrice,
+          sellingPrice: d.sellingPrice,
+          batchNumber: v.batchNumber,
+          expiryDate: v.expiryDate || null,
+          supplierId: d.supplierId,
+        }));
       },
     });
     if (ok) toast(t("drugs.stockUpdated"), { type: "ok" });
+  }
+
+  function viewBatches(d) {
+    modal((close) => {
+      const host = el("div", { class: "p-5" }, loading());
+      readAll(pid, "batches", [where("drugId", "==", d.firestoreId || d.id)]).then((list) => {
+        const sorted = (list || []).slice()
+          .sort((a, b) => (toDate(a.expiryDate)?.getTime() ?? Infinity) - (toDate(b.expiryDate)?.getTime() ?? Infinity));
+        host.replaceChildren(
+          el("div", { class: "mb-3 flex items-center justify-between" }, [
+            el("p", { class: "font-semibold text-ink" }, t("batch.title", { name: d.name })),
+            el("button", { class: "btn-ghost", onclick: close }, t("common.close")),
+          ]),
+          sorted.length ? table([
+            { label: t("drugs.fBatch"), render: (b) => b.batchNumber || "—" },
+            { label: t("drugs.colExpiry"), render: (b) => { const e = toDate(b.expiryDate); return e ? fmtDateGreg(e) : "—"; } },
+            { label: t("batch.qty"), render: (b) => String(b.quantity ?? 0) },
+            { label: t("drugs.fUnitPrice"), render: (b) => money(b.costPrice) },
+          ], sorted, { empty: t("batch.empty") })
+            : el("p", { class: "py-6 text-center text-sm text-soft" }, t("batch.empty")),
+        );
+      }).catch(() => host.replaceChildren(el("p", { class: "py-6 text-center text-sm text-soft" }, t("batch.empty"))));
+      return host;
+    }, { maxWidthPx: "560px" });
   }
 
   async function remove(d) {
@@ -152,12 +188,35 @@ export default function render(outlet, ctx) {
         { name: "reason", label: t("adj.reason"), type: "textarea", full: true },
       ],
       onSubmit: async (v) => {
+        const qty = Number(v.quantity) || 0;
+        const drugId = d.firestoreId || d.id;
+        // Keep batches in sync: additions create a batch, removals draw down
+        // batches first-expiry-first-out (expired included, for write-offs).
+        const drugBatches = await readAll(pid, "batches", [where("drugId", "==", drugId)]).catch(() => []);
+        const opts = {};
+        if (drugBatches.length) {
+          if (qty > 0) {
+            opts.newBatchDoc = newBatch(drugId, d.name, {
+              quantity: qty, costPrice: d.unitPrice, sellingPrice: d.sellingPrice, batchNumber: "ADJ",
+            });
+          } else if (qty < 0) {
+            let rem = -qty;
+            const sorted = drugBatches.filter((b) => (Number(b.quantity) || 0) > 0)
+              .sort((a, b) => (toDate(a.expiryDate)?.getTime() ?? Infinity) - (toDate(b.expiryDate)?.getTime() ?? Infinity));
+            opts.batchOps = [];
+            for (const b of sorted) {
+              if (rem <= 0) break;
+              const take = Math.min(Number(b.quantity) || 0, rem);
+              if (take > 0) { opts.batchOps.push({ batchId: b.firestoreId || b.id, quantity: -take }); rem -= take; }
+            }
+          }
+        }
         await commitLocal(recordAdjustment(pid, uuid(), {
-          id: Date.now(), drugId: d.firestoreId || d.id, drugName: d.name,
-          type: v.type, quantity: Number(v.quantity) || 0, reason: v.reason || "",
+          id: Date.now(), drugId, drugName: d.name,
+          type: v.type, quantity: qty, reason: v.reason || "",
           date: new Date().toISOString(), recordedBy: ctx.session.email || "",
           createdAt: new Date().toISOString(), isDirty: false,
-        }));
+        }, opts));
       },
     });
     if (ok) toast(t("adj.recorded"), { type: "ok" });
@@ -196,6 +255,7 @@ export default function render(outlet, ctx) {
   function actions(d) {
     return el("div", { class: "flex justify-end gap-1.5" }, [
       iconButton(ICON.edit, t("common.edit"), () => drugForm(d), { color: "blue" }),
+      iconButton('<path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>', t("batch.action"), () => viewBatches(d), { color: "teal" }),
       iconButton(ICON.restock, t("drugs.restockAdd"), () => restock(d), { color: "teal" }),
       iconButton('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>', t("adj.action"), () => adjust(d), { color: "amber" }),
       iconButton(ICON.remove, t("common.remove"), () => remove(d), { color: "red" }),

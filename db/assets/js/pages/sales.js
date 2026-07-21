@@ -1,5 +1,5 @@
 /** Sales — history + POS (atomic, offline-capable sale via commitSale). */
-import { watch, commitSale, commitReturn, update, create, uuid, toDate, commitLocal } from "../repo.js";
+import { watch, commitSale, commitReturn, update, create, uuid, toDate, commitLocal, readPharmacy, fefoAllocate } from "../repo.js";
 import { el, table, searchInput, toolbar, money, fmtDate, badge, loading, toast, confirmDialog, formModal, printContent, iconButton, esc, withButtonLoading } from "../ui.js";
 import { t } from "../i18n.js";
 
@@ -7,11 +7,13 @@ const PAYMENTS = ["cash", "card", "insurance", "credit"];
 
 export default function render(outlet, ctx) {
   const pid = ctx.pharmacyId;
-  let sales = null, drugs = [];
+  let sales = null, drugs = [], batches = [];
   let mode = "history";
   let drugQuery = "", renderDrugResults = () => {};
   const cart = [];
   let patientName = "", paymentMethod = "cash", discountPercent = 0, insuranceCoverage = 0, amountPaid = "";
+  // Flat sales-tax rate (%), shared with the app via pharmacies/{id}.taxRate.
+  let taxRate = 0;
 
   // Dispense handoff from the prescriptions page: open POS pre-filled.
   let pendingDispense = null, dispenseRxId = null;
@@ -24,8 +26,9 @@ export default function render(outlet, ctx) {
   function totals() {
     const subtotal = cart.reduce((a, c) => a + c.unitPrice * c.quantity, 0);
     const discountAmount = subtotal * (Number(discountPercent) || 0) / 100;
-    const total = Math.max(0, subtotal - discountAmount - (Number(insuranceCoverage) || 0));
-    return { subtotal, discountAmount, total };
+    const taxAmount = Math.max(0, subtotal - discountAmount) * (Number(taxRate) || 0) / 100;
+    const total = Math.max(0, subtotal - discountAmount - (Number(insuranceCoverage) || 0) + taxAmount);
+    return { subtotal, discountAmount, taxAmount, total };
   }
 
   async function confirmSale() {
@@ -38,7 +41,7 @@ export default function render(outlet, ctx) {
     const controlled = cart.filter((c) => { const d = drugs.find((x) => (x.firestoreId || x.id) === c.drugId); return d && d.isControlled; });
     if (controlled.length && !(await confirmDialog(t("sales.controlledWarn", { names: controlled.map((c) => c.drugName).join(", ") }), { confirmLabel: t("sales.sell") }))) return;
 
-    const { subtotal, discountAmount, total } = totals();
+    const { subtotal, discountAmount, taxAmount, total } = totals();
     const paid = Math.max(0, Math.min(total, Number(amountPaid === "" ? total : amountPaid) || 0));
     const balanceDue = Math.max(0, total - paid);
     const salePaymentMethod = balanceDue > 0 ? "credit" : paymentMethod;
@@ -46,13 +49,29 @@ export default function render(outlet, ctx) {
       toast(t("sales.creditNeedsPatient"), { type: "warn" });
       return;
     }
-    const items = cart.map((c) => ({ drugId: c.drugId, drugName: c.drugName, quantity: c.quantity, unitPrice: c.unitPrice, subtotal: c.unitPrice * c.quantity }));
+    // Build line items + FEFO batch allocations (so the app's per-batch stock
+    // stays in sync). Drugs with no batches fall back to a plain stock decrement.
+    const items = [];
+    const batchOps = [];
+    for (const c of cart) {
+      const item = { drugId: c.drugId, drugName: c.drugName, quantity: c.quantity, unitPrice: c.unitPrice, subtotal: c.unitPrice * c.quantity };
+      const drugBatches = batches.filter((b) => b.drugId === c.drugId);
+      if (drugBatches.length) {
+        const allocs = fefoAllocate(drugBatches, c.quantity);
+        if (allocs.length) {
+          item.batches = allocs.map((a) => ({ batchId: a.batchId, batchNumber: a.batchNumber, quantity: a.quantity, costPrice: a.costPrice }));
+          for (const a of allocs) batchOps.push({ batchId: a.batchId, quantity: a.quantity });
+        }
+      }
+      items.push(item);
+    }
     const saleId = uuid();
     const payload = {
       id: Date.now(), prescriptionId: "", patientId: "", patientName,
       itemsJson: JSON.stringify(items),
       subtotal, discountPercent: Number(discountPercent) || 0, discountAmount,
-      insuranceCoverage: Number(insuranceCoverage) || 0, total,
+      insuranceCoverage: Number(insuranceCoverage) || 0,
+      taxRate: Number(taxRate) || 0, taxAmount, total,
       paymentMethod: salePaymentMethod, amountPaid: paid, balanceDue,
       creditStatus: balanceDue > 0 ? (paid > 0 ? "partial" : "unpaid") : "paid",
       staffName: ctx.session.email || "",
@@ -61,7 +80,7 @@ export default function render(outlet, ctx) {
     try {
       // commitLocal: offline the write is saved + queued but its Promise won't
       // resolve until reconnect, so don't block the UI on the server ack.
-      const { synced } = await commitLocal(commitSale(pid, saleId, payload, items));
+      const { synced } = await commitLocal(commitSale(pid, saleId, payload, items, batchOps));
       if (balanceDue > 0 && paid > 0) {
         commitLocal(create(pid, "customer_payments", {
           id: Date.now(), patientName: patientName.trim(), amount: paid, paymentMethod,
@@ -89,6 +108,7 @@ export default function render(outlet, ctx) {
       <div class="kpis" style="margin-top:10px">
         <span class="kpi"><b>${esc(money(s.subtotal))}</b><span>${t("rcp.subtotal")}</span></span>
         <span class="kpi"><b>${esc(money((s.discountAmount || 0) + (s.insuranceCoverage || 0)))}</b><span>${t("rcp.discount")}</span></span>
+        ${(s.taxAmount || 0) > 0 ? `<span class="kpi"><b>${esc(money(s.taxAmount))}</b><span>${t("rcp.tax")}</span></span>` : ""}
         <span class="kpi"><b>${esc(money(s.total))}</b><span>${t("rcp.total")}</span></span>
         <span class="kpi"><b>${esc(money(s.amountPaid ?? s.total))}</b><span>${t("rcp.paid")}</span></span>
         <span class="kpi"><b>${esc(money(s.balanceDue || 0))}</b><span>${t("rcp.due")}</span></span>
@@ -110,13 +130,26 @@ export default function render(outlet, ctx) {
         const retItems = items.map((it, i) => ({ drugId: it.drugId, drugName: it.drugName, quantity: Math.min(Number(v["q" + i]) || 0, it.quantity), unitPrice: it.unitPrice })).filter((x) => x.quantity > 0);
         if (!retItems.length) throw new Error(t("ret.none"));
         const totalRet = retItems.reduce((a, x) => a + x.unitPrice * x.quantity, 0);
+        // Restock the exact source batches the sale drew from (FEFO order),
+        // matching BatchRepository.restock. Falls back to drug-stock-only when
+        // the original sale had no batch allocations.
+        const batchOps = [];
+        for (const ri of retItems) {
+          const orig = items.find((it) => it.drugId === ri.drugId);
+          let rem = ri.quantity;
+          for (const bAlloc of (orig && orig.batches) || []) {
+            if (rem <= 0) break;
+            const give = Math.min(Number(bAlloc.quantity) || 0, rem);
+            if (give > 0) { batchOps.push({ batchId: bAlloc.batchId, quantity: give }); rem -= give; }
+          }
+        }
         // commitLocal so an offline return doesn't freeze the modal on "Saving…".
         await commitLocal(commitReturn(pid, uuid(), {
           id: Date.now(), saleId: s.firestoreId || s.id, receiptNumber: s.receiptNumber || "",
           itemsJson: JSON.stringify(retItems), total: totalRet, reason: v.reason || "",
           date: new Date().toISOString(), recordedBy: ctx.session.email || "",
           createdAt: new Date().toISOString(), isDirty: false,
-        }, retItems));
+        }, retItems, batchOps));
       },
     });
     if (ok) toast(t("ret.recorded"), { type: "ok" });
@@ -164,6 +197,37 @@ export default function render(outlet, ctx) {
         ]))),
       ]));
       const tt = totals();
+      // Amount the patient actually hands over. Blank = pays the full total.
+      // Anything less leaves a balance due (the sale is recorded on credit).
+      const amtInput = el("input", {
+        class: "field", type: "number", min: "0", step: "0.01",
+        placeholder: tt.total.toFixed(2),
+        value: amountPaid === "" ? "" : String(amountPaid),
+        oninput: (e) => { amountPaid = e.target.value; refreshDue(); },
+      });
+      const dueRow = el("div", {});
+      const quickPay = el("div", { class: "flex gap-1.5" }, [
+        el("button", { class: "btn-ghost flex-1 py-1 text-xs", onclick: () => { amountPaid = tt.total.toFixed(2); amtInput.value = amountPaid; refreshDue(); } }, t("sales.payFull")),
+        el("button", { class: "btn-ghost flex-1 py-1 text-xs", onclick: () => { amountPaid = (tt.total / 2).toFixed(2); amtInput.value = amountPaid; refreshDue(); } }, t("sales.payHalf")),
+        el("button", { class: "btn-ghost flex-1 py-1 text-xs", onclick: () => { amountPaid = "0"; amtInput.value = "0"; refreshDue(); } }, t("sales.payNone")),
+      ]);
+      function refreshDue() {
+        const entered = amountPaid === "" ? tt.total : (Number(amountPaid) || 0);
+        const paid = Math.max(0, Math.min(tt.total, entered));
+        const due = Math.max(0, tt.total - paid);
+        const change = Math.max(0, entered - tt.total);
+        if (due > 0) {
+          dueRow.className = "flex justify-between pt-1 text-sm font-bold text-danger";
+          dueRow.replaceChildren(el("span", {}, t("sales.balanceDue")), el("span", {}, money(due)));
+        } else if (change > 0) {
+          dueRow.className = "flex justify-between pt-1 text-sm font-bold text-ok";
+          dueRow.replaceChildren(el("span", {}, t("sales.change")), el("span", {}, money(change)));
+        } else {
+          dueRow.className = "flex justify-between pt-1 text-sm font-semibold text-ok";
+          dueRow.replaceChildren(el("span", {}, t("sales.fullyPaid")), el("span", {}, "✓"));
+        }
+      }
+      refreshDue();
       totalsHost.replaceChildren(el("div", { class: "mt-4 grid gap-3 sm:grid-cols-2" }, [
         el("div", { class: "grid gap-2" }, [
           labeled(t("sales.patientOpt"), el("input", { class: "field", value: patientName, oninput: (e) => patientName = e.target.value })),
@@ -175,7 +239,11 @@ export default function render(outlet, ctx) {
           row(t("sales.subtotal"), money(tt.subtotal)),
           row(t("sales.discount"), "− " + money(tt.discountAmount)),
           row(t("sales.insuranceRow"), "− " + money(Number(insuranceCoverage) || 0)),
+          tt.taxAmount > 0 ? row(t("sales.tax", { pct: taxRate }), "+ " + money(tt.taxAmount)) : null,
           el("div", { class: "flex justify-between border-t border-brand-200 pt-2 text-base font-bold text-ink" }, [el("span", {}, t("sales.total")), el("span", {}, money(tt.total))]),
+          labeled(t("sales.amountPaid"), amtInput),
+          quickPay,
+          dueRow,
           el("button", { class: "btn-primary w-full mt-2", onclick: (e) => withButtonLoading(e.currentTarget, confirmSale) }, t("sales.confirm")),
         ]),
       ]));
@@ -223,6 +291,11 @@ export default function render(outlet, ctx) {
   }
 
   paint();
+  // Load the shared tax rate; repaint the POS totals if it's already open.
+  readPharmacy(pid).then((p) => {
+    taxRate = Number(p.taxRate) || 0;
+    if (taxRate > 0 && mode === "pos") paint();
+  }).catch(() => {});
   const offDrugs = watch(pid, "drugs", {
     onData: (d) => {
       drugs = d;
@@ -240,5 +313,6 @@ export default function render(outlet, ctx) {
     onError: () => { drugs = []; },
   });
   const offSales = watch(pid, "sales", { onData: (d) => { sales = d; if (mode === "history") paint(); }, onError: () => { sales = []; if (mode === "history") paint(); } });
-  return () => { offDrugs(); offSales(); };
+  const offBatches = watch(pid, "batches", { onData: (d) => { batches = d; }, onError: () => { batches = []; } });
+  return () => { offDrugs(); offSales(); offBatches(); };
 }
