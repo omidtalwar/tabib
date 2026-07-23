@@ -493,8 +493,8 @@ export function filterSelect(options, value, onChange, ariaLabel = "Filter") {
 }
 
 /**
- * Reusable period picker: All / Today / Last 7 days / This month / Custom range
- * (Shamsi date pickers) — the same set the Dashboard uses. Create it ONCE
+ * Reusable period picker: All / Today / Yesterday / Last 7 days / This month /
+ * Custom range (Shamsi date pickers). Create it ONCE
  * (outside your paint/render loop) and reuse `.node`; it keeps its own state.
  *
  *   const pick = periodPicker(() => paint());       // re-render on change
@@ -512,6 +512,7 @@ export function periodPicker(onChange, { value = "all" } = {}) {
   const presets = [
     { value: "all", label: t("rep.presetAll") },
     { value: "today", label: t("rep.presetToday") },
+    { value: "yesterday", label: t("rep.presetYesterday") },
     { value: "week", label: t("rep.presetWeek") },
     { value: "month", label: t("rep.presetMonth") },
     { value: "custom", label: t("rep.presetCustom") },
@@ -536,6 +537,7 @@ export function periodPicker(onChange, { value = "all" } = {}) {
     const sod = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
     let from = null, to = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     if (preset === "today") from = sod(now);
+    else if (preset === "yesterday") { from = sod(now); from.setDate(from.getDate() - 1); to = new Date(sod(now).getTime() - 1); }
     else if (preset === "week") { from = sod(now); from.setDate(from.getDate() - 6); }
     else if (preset === "month") from = new Date(now.getFullYear(), now.getMonth(), 1);
     else if (preset === "custom") {

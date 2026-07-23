@@ -15,7 +15,7 @@ export default function render(outlet, ctx) {
 
   // Period the summary/KPIs/charts are scoped to. Point-in-time figures (stock
   // value, cash drawer, expiry/low-stock alerts) ignore this — they're "right now".
-  let period = "today";        // today | week | month | custom
+  let period = "today";        // today | yesterday | week | month | lastMonth | year | custom
   let fromPick = null, toPick = null;
 
   const root = el("div", { class: "space-y-5" }, loading());
@@ -53,8 +53,17 @@ export default function render(outlet, ctx) {
   function range() {
     const now = new Date();
     let from, to = now;
-    if (period === "week") { from = startOf(now); from.setDate(from.getDate() - 6); }
+    if (period === "yesterday") {
+      from = startOf(now); from.setDate(from.getDate() - 1);
+      to = new Date(startOf(now).getTime() - 1); // 23:59:59.999 of yesterday
+    }
+    else if (period === "week") { from = startOf(now); from.setDate(from.getDate() - 6); }
     else if (period === "month") from = new Date(now.getFullYear(), now.getMonth(), 1);
+    else if (period === "lastMonth") {
+      from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      to = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999); // last day of prev month
+    }
+    else if (period === "year") from = new Date(now.getFullYear(), 0, 1);
     else if (period === "custom") {
       const f = fromPick && fromPick.value(); const tv = toPick && toPick.value();
       from = f ? new Date(f) : startOf(now);
@@ -66,12 +75,18 @@ export default function render(outlet, ctx) {
   // "vs previous day/week/month/range".
   function prevRange({ from, to }) {
     const shiftDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() - n); return x; };
-    if (period === "today") return { from: shiftDays(from, 1), to: shiftDays(to, 1) };
+    if (period === "today" || period === "yesterday") return { from: shiftDays(from, 1), to: shiftDays(to, 1) };
     if (period === "week") return { from: shiftDays(from, 7), to: shiftDays(to, 7) };
-    if (period === "month") {
+    if (period === "month" || period === "lastMonth") {
       return {
         from: new Date(from.getFullYear(), from.getMonth() - 1, 1),
         to: new Date(to.getFullYear(), to.getMonth() - 1, Math.min(to.getDate(), 28), to.getHours(), to.getMinutes(), to.getSeconds()),
+      };
+    }
+    if (period === "year") {
+      return {
+        from: new Date(from.getFullYear() - 1, 0, 1),
+        to: new Date(to.getFullYear() - 1, to.getMonth(), Math.min(to.getDate(), 28), to.getHours(), to.getMinutes(), to.getSeconds()),
       };
     }
     const span = to - from; // custom: shift back by its own length
@@ -83,8 +98,11 @@ export default function render(outlet, ctx) {
   function controls() {
     const presets = [
       { value: "today", label: t("rep.presetToday") },
+      { value: "yesterday", label: t("rep.presetYesterday") },
       { value: "week", label: t("rep.presetWeek") },
       { value: "month", label: t("rep.presetMonth") },
+      { value: "lastMonth", label: t("rep.presetLastMonth") },
+      { value: "year", label: t("rep.presetYear") },
       { value: "custom", label: t("rep.presetCustom") },
     ];
     const sel = filterSelect(presets, period, (v) => { period = v; draw(); }, t("dash.period"));
@@ -239,7 +257,7 @@ export default function render(outlet, ctx) {
       }
       periodChart = buckets;
     }
-    const chartTitle = period === "today" ? t("dash.sales7") : t("dash.salesTrend");
+    const chartTitle = singleDay ? t("dash.sales7") : t("dash.salesTrend");
 
     /* ----- build sections ----- */
     const name = (ctx.session.displayName || (ctx.session.email || "").split("@")[0] || "there").split(" ")[0];

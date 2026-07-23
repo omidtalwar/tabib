@@ -345,6 +345,7 @@
   "rep.tabFinancial": "Financial",
   "rep.tabCustomers": "Customers",
   "rep.presetToday": "Today",
+  "rep.presetYesterday": "Yesterday",
   "rep.presetWeek": "Last 7 days",
   "rep.presetMonth": "This month",
   "rep.presetLastMonth": "Last month",

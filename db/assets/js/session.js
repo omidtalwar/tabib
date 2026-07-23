@@ -23,6 +23,31 @@ import {
 let _session = null;
 const _listeners = new Set();
 
+/**
+ * Offline claims cache. Firebase ID tokens expire after ~1 hour; once expired,
+ * getIdTokenResult() must hit the network to refresh and THROWS offline
+ * (auth/network-request-failed). That used to kill the offline boot with the
+ * "connect to the internet" screen. So on every successful token read we stash
+ * the claims we need (pharmacyId, role) keyed by uid, and fall back to them when
+ * a refresh fails offline — letting the app open offline indefinitely. (Offline
+ * reads come from the local cache and don't check rules; queued writes validate
+ * on reconnect, when the token refreshes for real.)
+ */
+const CLAIMS_KEY = "tabib_claims";
+function readCachedClaims(uid) {
+  try {
+    const all = JSON.parse(localStorage.getItem(CLAIMS_KEY) || "{}");
+    return all[uid] || null;
+  } catch { return null; }
+}
+function writeCachedClaims(uid, claims) {
+  try {
+    const all = JSON.parse(localStorage.getItem(CLAIMS_KEY) || "{}");
+    all[uid] = { pharmacyId: claims.pharmacyId ?? null, role: claims.role ?? null };
+    localStorage.setItem(CLAIMS_KEY, JSON.stringify(all));
+  } catch {}
+}
+
 /** Subscribe to session changes. Returns an unsubscribe fn. Fires immediately. */
 export function onSession(cb) {
   _listeners.add(cb);
@@ -101,8 +126,17 @@ onAuthStateChanged(auth, async (user) => {
     emit();
     return;
   }
-  const res = await user.getIdTokenResult();
-  _session = toSession(user, res.claims);
+  let claims;
+  try {
+    const res = await user.getIdTokenResult();
+    claims = res.claims;
+    if (claims.pharmacyId) writeCachedClaims(user.uid, claims);
+  } catch {
+    // Offline with an expired token: keep working from the last-known claims
+    // instead of throwing (which would leave the session unset).
+    claims = readCachedClaims(user.uid) || {};
+  }
+  _session = toSession(user, claims);
   emit();
 });
 
@@ -129,22 +163,36 @@ export async function requirePharmacySession({ loginUrl = "./index.html" } = {})
   // network) it can HANG instead of failing fast, which would freeze the boot
   // splash forever. So race it against a short timeout and fall back to the
   // cached token, which is a local read and resolves instantly.
-  let res;
+  let claims = null;
   try {
-    res = await Promise.race([
+    const res = await Promise.race([
       user.getIdTokenResult(true),
       new Promise((_, reject) => setTimeout(() => reject(new Error("token-refresh-timeout")), 4000)),
     ]);
+    claims = res.claims;
   } catch (e) {
-    res = await user.getIdTokenResult(); // cached claims (works offline / slow network)
+    // Force-refresh failed/timed out. Try the still-cached token (no network if
+    // it hasn't expired yet).
+    try {
+      const res = await user.getIdTokenResult();
+      claims = res.claims;
+    } catch (e2) {
+      // Token EXPIRED and we're offline → the SDK can't refresh it. Fall back to
+      // the claims cached on a previous successful boot so the app still opens
+      // offline instead of dying on the "connect to the internet" screen.
+      claims = readCachedClaims(user.uid);
+    }
   }
+  // Persist good claims for future offline boots; use the cache as a last resort.
+  if (claims && claims.pharmacyId) writeCachedClaims(user.uid, claims);
+  else claims = claims || readCachedClaims(user.uid) || {};
   const s = {
     uid: user.uid,
     email: user.email,
     photoURL: user.photoURL ?? null,
     displayName: user.displayName ?? null,
-    pharmacyId: res.claims.pharmacyId ?? null,
-    role: res.claims.role ?? null,
+    pharmacyId: claims.pharmacyId ?? null,
+    role: claims.role ?? null,
   };
   _session = s;
   return s.pharmacyId ? s : { ...s, unlinked: true };
