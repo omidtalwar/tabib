@@ -79,7 +79,10 @@ export default function render(outlet, ctx) {
       paymentMethod: salePaymentMethod, amountPaid: paid, balanceDue,
       creditStatus: balanceDue > 0 ? (paid > 0 ? "partial" : "unpaid") : "paid",
       staffName: ctx.session.email || "",
-      createdAt: new Date().toISOString(), receiptNumber: `RCP-${Date.now()}`, isDirty: false,
+      // Receipt number ties in the sale's uuid tail so two sales made in the
+      // same millisecond — or offline on two different devices — can never share
+      // a receipt number (a Date.now()-only key collides in both cases).
+      createdAt: new Date().toISOString(), receiptNumber: `RCP-${Date.now()}-${saleId.slice(0, 4).toUpperCase()}`, isDirty: false,
     };
     try {
       // commitLocal: offline the write is saved + queued but its Promise won't
@@ -274,7 +277,13 @@ export default function render(outlet, ctx) {
     return el("div", { class: "space-y-3" }, [summary, table([
       { label: t("sales.colReceipt"), render: (s) => s.receiptNumber || (s.firestoreId || "").slice(0, 8) || "—" },
       { label: t("sales.colPatient"), render: (s) => s.patientName || "—" },
-      { label: t("sales.colItems"), render: (s) => { try { return String(JSON.parse(s.itemsJson || "[]").length); } catch { return "0"; } } },
+      { label: t("sales.colItems"), render: (s) => {
+        let its = []; try { its = JSON.parse(s.itemsJson || "[]"); } catch {}
+        if (!its.length) return "—";
+        return el("div", { style: "max-width:18rem" }, its.map((it) =>
+          el("p", { class: "truncate text-sm text-ink", title: it.drugName || "" },
+            `${it.drugName || "—"} × ${Number(it.quantity) || 1}`)));
+      } },
       { label: t("sales.colPayment"), render: (s) => s.paymentMethod || "—" },
       { label: t("sales.colTotal"), render: (s) => money(s.total) },
       { label: t("sales.colWhen"), render: (s) => fmtDate(toDate(s.createdAt)) },

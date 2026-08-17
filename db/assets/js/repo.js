@@ -193,7 +193,10 @@ export function watch(pharmacyId, sub, { constraints = [], onData, onError } = {
     : colRef(pharmacyId, sub);
   return onSnapshot(
     q,
-    (snap) => onData && onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    // Spread data FIRST, then id — the stored numeric `id` field (the app's Isar
+    // id) must NOT clobber the real Firestore document id, or writes that target
+    // `firestoreId || id` (delete/edit/restock) hit the wrong path and no-op.
+    (snap) => onData && onData(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
     (err) => (onError ? onError(err) : console.error(`watch(${sub})`, err))
   );
 }
@@ -239,7 +242,8 @@ export async function readAll(pharmacyId, sub, constraints = []) {
     ? query(colRef(pharmacyId, sub), ...constraints)
     : colRef(pharmacyId, sub);
   const snap = await getDocsResilient(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  // See watch(): id last so the stored numeric `id` can't shadow the doc id.
+  return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
 }
 
 /* ---------------- writes ----------------
