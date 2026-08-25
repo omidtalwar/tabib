@@ -15,8 +15,14 @@
   "common.export": "CSV",
   "common.print": "چاپ / PDF",
   "common.apply": "پلي کول",
+  "common.showMore": "نور ښکاره کړه",
   "common.required": "{label} اړین دی.",
   "common.couldntSave": "ثبت نشو. بیا هڅه وکړئ.",
+
+  "trial.bannerExpired": "ستاسو د آزموینې موده پای ته ورسېده. اپلیکېشن اوس یوازې د لوستلو دی — د معلوماتو د زیاتولو یا سمولو لپاره مهرباني وکړئ نوی یې کړئ.",
+  "trial.daysLeft": "ستاسو د آزموینې موده په {n} ورځو کې پای ته رسیږي.",
+  "trial.endsToday": "ستاسو د آزموینې موده نن پای ته رسیږي.",
+  "trial.chip": "آزموینه · {n} ورځې پاتې",
 
   "nav.dashboard": "ډشبورډ",
   "nav.drugs": "درمل",

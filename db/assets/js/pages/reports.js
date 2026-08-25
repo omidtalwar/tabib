@@ -1,6 +1,6 @@
 /** Reports — Sales / Inventory / Expiry / Financial / Customers, with date-range
  * filter, KPIs, tables, CSV export and print. Client-side aggregation. */
-import { readAll, toDate } from "../repo.js";
+import { readAll, toDate, where, hasTimestampField } from "../repo.js";
 import { el, table, money, fmtDate, fmtDateGreg, daysUntil, badge, loading, filterSelect, shamsiDate, downloadCSV, printContent, barChart, esc } from "../ui.js";
 import { t } from "../i18n.js";
 
@@ -13,12 +13,63 @@ export default function render(outlet, ctx) {
   let fromPick = null, toPick = null;
   const current = {};
 
+  // The transactional collections are loaded for the SELECTED date range only,
+  // not the whole history, so Reports stays fast and cheap as data grows over
+  // years. Each collection's date field, and whether it can be safely range-
+  // queried, is resolved once below.
+  const DATE_FIELD = { sales: "createdAt", expenses: "date", purchases: "date", returns: "date" };
+  const tsField = {};        // sub -> true when dates are Timestamps (must full-read)
+  let loadedKey = null;      // the range the current data corresponds to
+  let loadSeq = 0;           // guards against a slow load overwriting a newer one
+  let busy = true;           // true while (re)loading range data
+
   const root = el("div", { class: "space-y-5" }, loading());
   outlet.append(root);
 
-  Promise.all([readAll(pid, "drugs"), readAll(pid, "sales"), readAll(pid, "expenses"), readAll(pid, "purchases"), readAll(pid, "returns")])
-    .then(([d, s, e, p, r]) => { drugs = d; sales = s; expenses = e; purchases = p; returns = r; paint(); })
-    .catch(() => { drugs = []; sales = []; expenses = []; purchases = []; returns = []; paint(); });
+  // A range is "bounded" when we can fetch just that window. "All time", and a
+  // custom range with no start date, fall back to a full read.
+  function isBounded() {
+    if (preset === "all") return false;
+    if (preset === "custom" && !(fromPick && fromPick.value())) return false;
+    return true;
+  }
+
+  // Load the transactional collections for the current range. Falls back to a
+  // full read when the range is unbounded OR the collection stores its dates as
+  // Timestamps (a string range query would hide those). Never hides data.
+  async function ensureData() {
+    const { from, to } = range();
+    const bounded = isBounded();
+    const key = bounded ? `${from.toISOString()}|${to.toISOString()}` : "ALL";
+    if (key === loadedKey && sales) return;    // already have the right window
+    const seq = ++loadSeq;
+    busy = true; paint();
+    const fromIso = from.toISOString(), toIso = to.toISOString();
+    const load = (sub) => (bounded && !tsField[sub])
+      ? readAll(pid, sub, [where(DATE_FIELD[sub], ">=", fromIso), where(DATE_FIELD[sub], "<=", toIso)])
+      : readAll(pid, sub);
+    let s = [], e = [], p = [], r = [];
+    try { [s, e, p, r] = await Promise.all([load("sales"), load("expenses"), load("purchases"), load("returns")]); } catch {}
+    if (seq !== loadSeq) return;               // superseded by a newer request
+    sales = s; expenses = e; purchases = p; returns = r;
+    loadedKey = key; busy = false; paint();
+  }
+
+  // One-time: load the catalog (used by every tab) and detect each collection's
+  // date-field type, then load the first range.
+  Promise.all([
+    readAll(pid, "drugs"),
+    hasTimestampField(pid, "sales", DATE_FIELD.sales),
+    hasTimestampField(pid, "expenses", DATE_FIELD.expenses),
+    hasTimestampField(pid, "purchases", DATE_FIELD.purchases),
+    hasTimestampField(pid, "returns", DATE_FIELD.returns),
+  ]).then(([d, s, e, p, r]) => {
+    drugs = d; tsField.sales = s; tsField.expenses = e; tsField.purchases = p; tsField.returns = r;
+    ensureData();
+  }).catch(() => {
+    drugs = []; tsField.sales = tsField.expenses = tsField.purchases = tsField.returns = true;
+    ensureData();
+  });
 
   function range() {
     const now = new Date();
@@ -291,7 +342,7 @@ export default function render(outlet, ctx) {
   }
 
   function header() {
-    const presetSel = filterSelect(PRESETS, preset, (v) => { preset = v; paint(); }, t("rep.title"));
+    const presetSel = filterSelect(PRESETS, preset, (v) => { preset = v; ensureData(); }, t("rep.title"));
     const controls = [presetSel];
     if (preset === "custom") {
       fromPick = shamsiDate(fromPick && fromPick.value());
@@ -299,7 +350,7 @@ export default function render(outlet, ctx) {
       controls.push(el("div", { class: "flex flex-wrap items-center gap-2" }, [
         el("span", { class: "text-xs text-soft" }, t("rep.from")), fromPick.node,
         el("span", { class: "text-xs text-soft" }, t("rep.to")), toPick.node,
-        el("button", { class: "btn-ghost", onclick: () => paint() }, t("common.apply")),
+        el("button", { class: "btn-ghost", onclick: () => ensureData() }, t("common.apply")),
       ]));
     }
     const exportBtn = el("button", { class: "btn-ghost", onclick: doExport }, [
@@ -321,7 +372,13 @@ export default function render(outlet, ctx) {
   }
 
   function paint() {
-    if (!drugs || !sales || !expenses || !purchases || !returns) return;
+    if (!drugs) return;
+    // Keep the header + tabs visible while a range reloads; only the content
+    // area shows the spinner.
+    if (busy || !sales || !expenses || !purchases || !returns) {
+      root.replaceChildren(header(), tabBar(), loading());
+      return;
+    }
     root.replaceChildren(header(), tabBar(), TAB_FNS[tab]());
   }
 }

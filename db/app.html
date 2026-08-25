@@ -40,7 +40,7 @@
           <p id="sideRole" class="side-email truncate">Pharmacy</p>
         </div>
       </div>
-      <nav id="nav" class="flex flex-1 flex-col gap-0.5 px-3 pb-4"></nav>
+      <nav id="nav" class="flex flex-1 flex-col gap-2 px-3 pb-4"></nav>
     </aside>
 
     <!-- Main -->
@@ -87,7 +87,8 @@
     import { isConfigured } from "./assets/js/firebase.js";
     import { requirePharmacySession, logout, currentSession } from "./assets/js/session.js";
     import { startRouter, navigate, PAGES, allowedFor } from "./assets/js/router.js";
-    import { pharmacyRef, listOwnedPharmacies, getActivePharmacy, setActivePharmacy } from "./assets/js/repo.js";
+    import { pharmacyRef, listOwnedPharmacies, getActivePharmacy, setActivePharmacy, setReadOnly, isReadOnly } from "./assets/js/repo.js";
+    import { ensureTrial, trialStatus, isExpired } from "./assets/js/trial.js";
     import { initI18n, t, applyTranslations, setLocale, getLocale, LOCALE_LABELS } from "./assets/js/i18n.js";
     import { startAutoBackup } from "./assets/js/autobackup.js";
     import { onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
@@ -206,7 +207,14 @@
       document.getElementById("menuEmail").textContent = email;
       document.getElementById("sideRole").textContent = t(session.role === "admin" ? "app.roleAdmin" : "app.roleStaff");
 
-      // Build sidebar nav (colored icon tiles) — only pages this role may open.
+      // Build sidebar nav (pill cards with a glossy per-section icon) — only
+      // pages this role may open. Each tile carries its accent color via CSS
+      // vars (--nav-c / --nav-c2) that drive the icon gradient + active border.
+      const lighten = (hex) => {
+        const v = parseInt(hex.slice(1), 16);
+        let r = (v >> 16) + 40, g = ((v >> 8) & 255) + 40, b = (v & 255) + 40;
+        return `rgb(${Math.min(255, r)},${Math.min(255, g)},${Math.min(255, b)})`;
+      };
       const navPages = allowedFor(session.role);
       const nav = document.getElementById("nav");
       const links = {};
@@ -215,7 +223,9 @@
         const a = document.createElement("a");
         a.href = `#/p/${active}/${page}`;
         a.className = "nav-tile";
-        a.innerHTML = `<span class="nav-ico" style="background:${n.color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.icon}</svg></span><span>${t("nav." + page)}</span>`;
+        a.style.setProperty("--nav-c", n.color);
+        a.style.setProperty("--nav-c2", lighten(n.color));
+        a.innerHTML = `<span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.icon}</svg></span><span class="nav-label">${t("nav." + page)}</span><span class="nav-dot"></span>`;
         if (page === "support") a.classList.add("mt-auto"); // keep Support/Settings as bottom utility items
         nav.append(a);
         links[page] = a;
@@ -280,10 +290,60 @@
       document.getElementById("boot").classList.add("hidden");
       document.getElementById("shell").classList.remove("hidden");
 
-      // Live name of the ACTIVE pharmacy.
-      onSnapshot(pharmacyRef(active), (snap) => {
+      // Trial / read-only banner + header chip. Reflects the pharmacy doc live,
+      // so seeding, expiry, or a renewal (paidUntil set in Firestore) updates the
+      // UI without a reload. Built lazily on first evaluation.
+      let trialBanner = null, trialChip = null;
+      function applyTrial(status) {
+        const expired = isExpired(status);
+        setReadOnly(expired);
+
+        const outlet = document.getElementById("outlet");
+        if (!trialBanner) {
+          trialBanner = document.createElement("div");
+          trialBanner.id = "trialBanner";
+          outlet.parentNode.insertBefore(trialBanner, outlet);
+        }
+        if (expired) {
+          trialBanner.style.cssText = "background:#fdecec;color:#a11116;border-bottom:1px solid #f4bcbc;padding:10px 20px;font-size:13px;font-weight:600;text-align:center";
+          trialBanner.textContent = t("trial.bannerExpired");
+          trialBanner.classList.remove("hidden");
+        } else if (status.state === "trial" && status.daysLeft <= 3) {
+          trialBanner.style.cssText = "background:#fff7e6;color:#8a5a00;border-bottom:1px solid #f5d98a;padding:10px 20px;font-size:13px;font-weight:600;text-align:center";
+          trialBanner.textContent = status.daysLeft <= 1 ? t("trial.endsToday") : t("trial.daysLeft", { n: status.daysLeft });
+          trialBanner.classList.remove("hidden");
+        } else {
+          trialBanner.classList.add("hidden");
+        }
+
+        const syncDot = document.getElementById("syncDot");
+        if (!trialChip && syncDot) {
+          trialChip = document.createElement("span");
+          trialChip.id = "trialChip";
+          syncDot.parentNode.insertBefore(trialChip, syncDot);
+        }
+        if (trialChip) {
+          if (status.state === "trial") {
+            trialChip.textContent = status.daysLeft <= 1 ? t("trial.endsToday") : t("trial.chip", { n: status.daysLeft });
+            trialChip.style.cssText = "font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;" + (status.daysLeft <= 3 ? "background:#fff2d6;color:#8a5a00" : "background:#e6f5f3;color:#0A7F77");
+            trialChip.classList.remove("hidden");
+          } else {
+            trialChip.classList.add("hidden");
+          }
+        }
+
+        // No quick-action FAB while locked read-only.
+        if (expired) { fab.classList.add("hidden"); fab.classList.remove("show"); }
+      }
+
+      // Live name + trial state of the ACTIVE pharmacy. Seeds the trial the first
+      // time (when the doc has no trial fields yet), then evaluates every update.
+      onSnapshot(pharmacyRef(active), async (snap) => {
         const d = snap.data() || {};
         document.getElementById("pharmacyName").textContent = d.name || d.pharmacyName || active;
+        let status = trialStatus(d);
+        if (status.state === "unseeded") status = await ensureTrial(active, d);
+        applyTrial(status);
       }, () => {});
 
       // Compact online/offline indicator in the header (no full-width banner):
@@ -308,6 +368,7 @@
       const bumpView = (page) => { const v = readViews(); v[page] = (v[page] || 0) + 1; try { localStorage.setItem(viewsKey, JSON.stringify(v)); } catch {} };
       let fabTimer;
       function updateFab(currentPage) {
+        if (isReadOnly()) { fab.classList.add("hidden"); fab.classList.remove("show"); return; }
         const v = readViews();
         const ranked = navPages.filter((p) => p !== currentPage && p !== "dashboard" && NAV[p]).sort((a, b) => (v[b] || 0) - (v[a] || 0));
         const top = ranked.find((p) => (v[p] || 0) > 0) || "sales";

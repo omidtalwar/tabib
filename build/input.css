@@ -90,12 +90,15 @@
   .side-name { @apply text-sm font-bold leading-tight text-ink; }
   .side-email { @apply text-xs text-soft; }
 
-  .nav-tile { @apply relative flex items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-ink transition; }
-  .nav-tile:hover { @apply bg-black/5; }
-  .nav-tile.active { @apply bg-black/[0.06]; }
-  .nav-tile.active::before { content: ""; @apply absolute start-0 h-5 w-1 rounded-full bg-brand-500; top: 50%; transform: translateY(-50%); }
-  .nav-ico { @apply grid h-7 w-7 flex-none place-items-center rounded-lg text-white; }
-  .nav-ico svg { @apply h-[17px] w-[17px]; }
+  /* ---- Pill-style card nav (per-item accent via --nav-c / --nav-c2) ---- */
+  .nav-tile { @apply relative flex items-center gap-3 rounded-full px-3 py-2 text-sm font-bold text-ink transition; background: #f1f5f5; border: 1px solid transparent; }
+  .nav-tile:hover { @apply bg-white; border-color: theme(colors.line); box-shadow: 0 6px 18px rgba(15, 23, 42, .07); }
+  .nav-tile.active { @apply bg-white; border-color: var(--nav-c, theme(colors.brand.500)); box-shadow: 0 6px 18px rgba(15, 23, 42, .09); }
+  .nav-tile .nav-label { @apply flex-1 truncate; }
+  .nav-dot { @apply flex-none; }
+  .nav-tile.active .nav-dot { @apply h-2 w-2 rounded-full; background: var(--nav-c, theme(colors.brand.500)); }
+  .nav-ico { @apply grid h-9 w-9 flex-none place-items-center rounded-full text-white; background-image: linear-gradient(135deg, var(--nav-c, theme(colors.brand.400)), var(--nav-c2, theme(colors.brand.600))); box-shadow: 0 4px 12px -3px var(--nav-c, theme(colors.brand.500)); }
+  .nav-ico svg { @apply h-[18px] w-[18px]; }
 
   /* Softer, more Fluent cards + page chrome */
   .fluent-card { @apply rounded-xl border border-line bg-white p-4; }

@@ -9,7 +9,7 @@
  *
  * Bump CACHE_VERSION to force clients onto fresh assets.
  */
-const CACHE_VERSION = "tabib-rx-v24";
+const CACHE_VERSION = "tabib-rx-v27";
 
 // Same-origin shell to precache so the portal opens offline after install.
 const SHELL = [
@@ -27,6 +27,7 @@ const SHELL = [
   "./assets/js/i18n.js",
   "./assets/js/backup.js",
   "./assets/js/autobackup.js",
+  "./assets/js/trial.js",
   "./assets/i18n/en.json",
   "./assets/i18n/fa.json",
   "./assets/i18n/ps.json",

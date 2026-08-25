@@ -20,8 +20,14 @@
   "common.export": "CSV",
   "common.print": "Print / PDF",
   "common.apply": "Apply",
+  "common.showMore": "Show more",
   "common.required": "{label} is required.",
   "common.couldntSave": "Couldn't save. Try again.",
+
+  "trial.bannerExpired": "Your free trial has ended. The app is now read-only — please renew to add or edit data.",
+  "trial.daysLeft": "Your free trial ends in {n} days.",
+  "trial.endsToday": "Your free trial ends today.",
+  "trial.chip": "Trial · {n}d left",
 
   "nav.dashboard": "Dashboard",
   "nav.drugs": "Drugs",

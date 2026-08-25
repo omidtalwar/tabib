@@ -1,5 +1,5 @@
 /** Sales — history + POS (atomic, offline-capable sale via commitSale). */
-import { watch, commitSale, commitReturn, update, create, uuid, toDate, commitLocal, readPharmacy, fefoAllocate } from "../repo.js";
+import { watch, commitSale, commitReturn, update, create, uuid, toDate, commitLocal, readPharmacy, fefoAllocate, where, hasTimestampField } from "../repo.js";
 import { el, table, searchInput, toolbar, money, fmtDate, badge, loading, toast, confirmDialog, formModal, printContent, iconButton, esc, withButtonLoading, periodPicker } from "../ui.js";
 import { t } from "../i18n.js";
 
@@ -15,6 +15,12 @@ export default function render(outlet, ctx) {
   // Flat sales-tax rate (%), shared with the app via pharmacies/{id}.taxRate.
   let taxRate = 0;
 
+  // Windowed sales-history loading: the live subscription's unsubscribe handle,
+  // and whether sales store their date as a Firestore Timestamp. If they do, a
+  // string range query would silently skip them, so we must full-read instead.
+  // Defaults true (safe) until hasTimestampField() resolves.
+  let offSales = null, salesUsesTs = true;
+
   // Dispense handoff from the prescriptions page: open POS pre-filled.
   let pendingDispense = null, dispenseRxId = null;
   try { const raw = localStorage.getItem("tabib_dispense"); if (raw) { pendingDispense = JSON.parse(raw); localStorage.removeItem("tabib_dispense"); } } catch {}
@@ -25,7 +31,7 @@ export default function render(outlet, ctx) {
 
   // Date filter for the history list. Created once so it keeps its state across
   // repaints; only re-renders the list (in history mode) when it changes.
-  const periodPick = periodPicker(() => { if (mode === "history") paint(); });
+  const periodPick = periodPicker(() => subscribeSales());
 
   function totals() {
     const subtotal = cart.reduce((a, c) => a + c.unitPrice * c.quantity, 0);
@@ -305,6 +311,31 @@ export default function render(outlet, ctx) {
     );
   }
 
+  // Date constraints for the sales subscription. Empty (full read) when the
+  // range is unbounded ("All time" or a custom range with no start) OR the dates
+  // are Timestamps — in both cases historyView()'s inRange() still filters the
+  // visible list client-side, so nothing is ever shown that shouldn't be.
+  function salesConstraints() {
+    const p = periodPick.preset;
+    if (p === "all" || salesUsesTs) return [];
+    const { from, to } = periodPick.range();
+    if (!from) return [];
+    return [where("createdAt", ">=", from.toISOString()), where("createdAt", "<=", to.toISOString())];
+  }
+
+  // (Re)subscribe to sales for the current period. Unsubscribing the previous
+  // listener first means a slower earlier window can't overwrite a newer one.
+  function subscribeSales() {
+    if (offSales) offSales();
+    sales = null;
+    if (mode === "history") paint();          // show the spinner while the window loads
+    offSales = watch(pid, "sales", {
+      constraints: salesConstraints(),
+      onData: (d) => { sales = d; if (mode === "history") paint(); },
+      onError: () => { sales = []; if (mode === "history") paint(); },
+    });
+  }
+
   function labeled(label, node) { return el("label", { class: "block" }, [el("span", { class: "label" }, label), node]); }
   function row(l, r) { return el("div", { class: "flex justify-between text-soft" }, [el("span", {}, l), el("span", {}, r)]); }
   function select(opts, val, on) {
@@ -335,7 +366,14 @@ export default function render(outlet, ctx) {
     },
     onError: () => { drugs = []; },
   });
-  const offSales = watch(pid, "sales", { onData: (d) => { sales = d; if (mode === "history") paint(); }, onError: () => { sales = []; if (mode === "history") paint(); } });
   const offBatches = watch(pid, "batches", { onData: (d) => { batches = d; }, onError: () => { batches = []; } });
-  return () => { offDrugs(); offSales(); offBatches(); };
+
+  // Detect once whether sales dates are Timestamps (must full-read) before we
+  // start windowing. Resolving in the background is safe: the default period is
+  // "All time", whose subscription is a full read either way, so the initial
+  // load is correct even before this settles.
+  hasTimestampField(pid, "sales", "createdAt").then((v) => { salesUsesTs = v; }).catch(() => { salesUsesTs = true; });
+  subscribeSales();
+
+  return () => { offDrugs(); if (offSales) offSales(); offBatches(); };
 }

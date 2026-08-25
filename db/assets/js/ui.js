@@ -269,10 +269,10 @@ export function emptyState(title, hint) {
  * columns: [{ label, render(row)->(node|string), html?:bool }]
  * A render() returning a DOM node is appended; a string is set as text unless
  * the column sets html:true (used for badge markup). */
-export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "" } = {}) {
+export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "", pageSize = 200 } = {}) {
   if (!rows || !rows.length) return emptyState(empty, emptyHint);
   const head = el("tr", {}, columns.map((c) => el("th", {}, c.label)));
-  const body = rows.map((r) =>
+  const buildRow = (r) =>
     el("tr", {}, columns.map((c) => {
       const td = el("td", {});
       const v = c.render ? c.render(r) : "";
@@ -281,10 +281,26 @@ export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "
       else if (c.html) td.innerHTML = v;
       else td.textContent = String(v);
       return td;
-    }))
-  );
+    }));
+  // Render rows in capped batches so a very long list (years of sales) never
+  // freezes the browser by building tens of thousands of DOM rows at once. Only
+  // affects lists longer than pageSize; short breakdown tables are unchanged.
+  const tbody = el("tbody", {});
+  const moreWrap = el("div", { class: "mt-3 flex justify-center" });
+  let shown = 0;
+  function showNext() {
+    rows.slice(shown, shown + pageSize).forEach((r) => tbody.append(buildRow(r)));
+    shown += Math.min(pageSize, rows.length - shown);
+    moreWrap.replaceChildren();
+    if (shown < rows.length) {
+      moreWrap.append(el("button", { class: "btn-ghost", onclick: showNext },
+        `${t("common.showMore")} (${rows.length - shown})`));
+    }
+  }
+  showNext();
   return el("div", { class: "card overflow-x-auto" }, [
-    el("table", { class: "table" }, [el("thead", {}, head), el("tbody", {}, body)]),
+    el("table", { class: "table" }, [el("thead", {}, head), tbody]),
+    moreWrap,
   ]);
 }
 

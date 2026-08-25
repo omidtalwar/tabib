@@ -15,8 +15,14 @@
   "common.export": "CSV",
   "common.print": "چاپ / PDF",
   "common.apply": "اعمال",
+  "common.showMore": "نمایش بیشتر",
   "common.required": "{label} الزامی است.",
   "common.couldntSave": "ذخیره نشد. دوباره تلاش کنید.",
+
+  "trial.bannerExpired": "دورهٔ آزمایشی شما به پایان رسید. برنامه اکنون فقط‌خواندنی است — برای افزودن یا ویرایش داده‌ها لطفاً آن را تمدید کنید.",
+  "trial.daysLeft": "دورهٔ آزمایشی شما {n} روز دیگر پایان می‌یابد.",
+  "trial.endsToday": "دورهٔ آزمایشی شما امروز پایان می‌یابد.",
+  "trial.chip": "آزمایشی · {n} روز مانده",
 
   "nav.dashboard": "داشبورد",
   "nav.drugs": "داروها",

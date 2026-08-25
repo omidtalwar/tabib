@@ -33,6 +33,21 @@ import {
 
 export { where, orderBy, qlimit as limit, serverTimestamp, increment, Timestamp };
 
+/* ---------------- read-only gate (trial lockout) ----------------
+ * When a pharmacy's trial has expired, the boot code calls setReadOnly(true) and
+ * every data mutation below refuses to run — reads are untouched, so the app
+ * stays fully browsable. This is the single choke point all writes flow through.
+ * (The pharmacy-profile write, updatePharmacy, is intentionally NOT gated so the
+ * trial can still be seeded and a paid status can be applied.) */
+let _readOnly = false;
+export function setReadOnly(on) { _readOnly = !!on; }
+export function isReadOnly() { return _readOnly; }
+/** Thrown by every write when the app is locked read-only by an expired trial. */
+export class TrialLockError extends Error {
+  constructor() { super("trial-expired"); this.name = "TrialLockError"; this.code = "trial-expired"; }
+}
+function assertWritable() { if (_readOnly) throw new TrialLockError(); }
+
 /* ---------------- paths ---------------- */
 
 export function colRef(pharmacyId, sub) {
@@ -246,6 +261,24 @@ export async function readAll(pharmacyId, sub, constraints = []) {
   return snap.docs.map((d) => ({ ...d.data(), id: d.id }));
 }
 
+/**
+ * True if ANY document in `sub` stores `field` as a Firestore Timestamp instead
+ * of an ISO string. Firestore orders by type first, so a Timestamp operand only
+ * matches Timestamp-typed values — if this finds one, a *string* range query
+ * (used to load just a date window) would silently skip those docs. Callers use
+ * this to decide when they MUST fall back to a full read for correctness.
+ * Fails safe: returns true on any error (e.g. offline) so speed never trumps
+ * completeness on financial data.
+ */
+export async function hasTimestampField(pharmacyId, sub, field = "createdAt") {
+  try {
+    const snap = await getDocs(query(colRef(pharmacyId, sub), where(field, ">=", Timestamp.fromMillis(0)), qlimit(1)));
+    return !snap.empty;
+  } catch {
+    return true;
+  }
+}
+
 /* ---------------- writes ----------------
  * Documents mirror the app's Isar toMap() wire shape: an explicit string doc id
  * that is ALSO stored in a `firestoreId` field, a local int `id`, ISO date
@@ -292,6 +325,7 @@ export function commitLocal(promise, { timeoutMs = 1500 } = {}) {
  * "synced" (the app's queue uses isDirty for its own pending state).
  */
 export async function create(pharmacyId, sub, data) {
+  assertWritable();
   const id = data.firestoreId || uuid();
   await setDoc(docRef(pharmacyId, sub, id), {
     id: data.id ?? Date.now(),
@@ -304,21 +338,25 @@ export async function create(pharmacyId, sub, data) {
 
 /** Create/replace a doc at a known id (keeps firestoreId in sync). */
 export function put(pharmacyId, sub, id, data, { merge = true } = {}) {
+  assertWritable();
   return setDoc(docRef(pharmacyId, sub, id), { ...data, firestoreId: id }, { merge });
 }
 
 /** Patch fields on a doc. Caller passes ISO strings for any dates. */
 export function update(pharmacyId, sub, id, patch) {
+  assertWritable();
   return updateDoc(docRef(pharmacyId, sub, id), patch);
 }
 
 /** Soft delete — never hard delete (set isActive=false). Drugs only. */
 export function softDelete(pharmacyId, sub, id) {
+  assertWritable();
   return updateDoc(docRef(pharmacyId, sub, id), { isActive: false });
 }
 
 /** Atomic stock change via FieldValue.increment (e.g. restock). */
 export function adjustStock(pharmacyId, drugId, delta, extra = {}) {
+  assertWritable();
   return updateDoc(docRef(pharmacyId, "drugs", drugId), {
     stockQuantity: increment(delta),
     ...extra,
@@ -333,6 +371,7 @@ export function adjustStock(pharmacyId, drugId, delta, extra = {}) {
  * use commitSale() instead.
  */
 export function txn(fn) {
+  assertWritable();
   return runTransaction(db, (transaction) => fn(transaction, { docRef, colRef, pharmacyRef }));
 }
 
@@ -345,6 +384,7 @@ export function txn(fn) {
  *   items: [{ drugId, quantity }, ...]
  */
 export function commitSale(pharmacyId, saleId, salePayload, items, batchOps = []) {
+  assertWritable();
   const b = writeBatch(db);
   b.set(docRef(pharmacyId, "sales", saleId), { ...salePayload, firestoreId: saleId });
   const now = new Date().toISOString();
@@ -372,6 +412,7 @@ export function commitSale(pharmacyId, saleId, salePayload, items, batchOps = []
  * given). Atomic writeBatch, offline-capable. items: [{drugId, quantity, costPrice, batchNumber?, expiryDate?}].
  */
 export function commitPurchase(pharmacyId, purchaseId, payload, items) {
+  assertWritable();
   const b = writeBatch(db);
   b.set(docRef(pharmacyId, "purchases", purchaseId), { ...payload, firestoreId: purchaseId });
   const now = new Date().toISOString();
@@ -401,6 +442,7 @@ export function commitPurchase(pharmacyId, purchaseId, payload, items) {
  * supplierId? }.
  */
 export function commitRestock(pharmacyId, drugId, drugName, opts) {
+  assertWritable();
   const b = writeBatch(db);
   const batch = newBatch(drugId, drugName, opts);
   b.set(docRef(pharmacyId, "batches", batch.firestoreId), batch);
@@ -419,6 +461,7 @@ export function commitRestock(pharmacyId, drugId, drugName, opts) {
  * are applied.
  */
 export function recordAdjustment(pharmacyId, adjId, payload, { batchOps = [], newBatchDoc = null } = {}) {
+  assertWritable();
   const b = writeBatch(db);
   const now = new Date().toISOString();
   b.set(docRef(pharmacyId, "stock_adjustments", adjId), { ...payload, firestoreId: adjId });
@@ -439,6 +482,7 @@ export function recordAdjustment(pharmacyId, adjId, payload, { batchOps = [], ne
 
 /** Process a return: write the return doc, restock returned items, mark the sale returned. */
 export function commitReturn(pharmacyId, returnId, payload, items, batchOps = []) {
+  assertWritable();
   const b = writeBatch(db);
   b.set(docRef(pharmacyId, "returns", returnId), { ...payload, firestoreId: returnId });
   const now = new Date().toISOString();
