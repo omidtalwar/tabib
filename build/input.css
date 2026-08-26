@@ -136,6 +136,8 @@
   /* ~13-15% color wash so rows/cards read at a glance without shouting. */
   .status-danger { background-color: rgba(215, 38, 61, .13); }
   .status-warn { background-color: rgba(232, 135, 12, .14); }
+  .item-card.status-danger { border-color: rgba(215, 38, 61, .38); }
+  .item-card.status-warn { border-color: rgba(232, 135, 12, .42); }
   /* Grid cards flip gently; table rows can't transform reliably, so they pulse.
      Both are brief and infrequent — just enough to catch the eye. Disabled under
      prefers-reduced-motion by the global rule in the base layer. */
