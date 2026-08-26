@@ -322,11 +322,11 @@ function paginator(rows, pageSize, renderSlice) {
  * columns: [{ label, render(row)->(node|string), html?:bool }]
  * A render() returning a DOM node is appended; a string is set as text unless
  * the column sets html:true (used for badge markup). */
-export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "", pageSize = 100 } = {}) {
+export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "", pageSize = 100, rowClass } = {}) {
   if (!rows || !rows.length) return emptyState(empty, emptyHint);
   const head = el("tr", {}, columns.map((c) => el("th", {}, c.label)));
   const buildRow = (r) =>
-    el("tr", {}, columns.map((c) => {
+    el("tr", rowClass ? { class: rowClass(r) || "" } : {}, columns.map((c) => {
       const td = el("td", {});
       const v = c.render ? c.render(r) : "";
       if (v == null || v === "") td.textContent = "—";

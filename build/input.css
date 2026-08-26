@@ -131,6 +131,27 @@
   .item-card-price { @apply mt-0.5 text-base font-extrabold text-brand-600; }
   .item-card-badges { @apply mt-1 flex flex-wrap items-center justify-center gap-1; }
   .item-card-actions { @apply mt-2.5 flex items-center justify-center gap-1 border-t border-line pt-2.5; width: 100%; }
+
+  /* ---- Status highlighting (expired / out / low stock) ---- */
+  /* ~13-15% color wash so rows/cards read at a glance without shouting. */
+  .status-danger { background-color: rgba(215, 38, 61, .13); }
+  .status-warn { background-color: rgba(232, 135, 12, .14); }
+  .item-card.status-danger { border-color: rgba(215, 38, 61, .38); }
+  .item-card.status-warn { border-color: rgba(232, 135, 12, .42); }
+  /* Grid cards flip gently; table rows can't transform reliably, so they pulse.
+     Both are brief and infrequent — just enough to catch the eye. Disabled under
+     prefers-reduced-motion by the global rule in the base layer. */
+  .item-card.status-anim { animation: status-flip 6s ease-in-out infinite; transform-origin: center; }
+  tr.status-anim { animation: status-pulse 2.6s ease-in-out infinite; }
+}
+
+@keyframes status-flip {
+  0%, 88%, 100% { transform: perspective(500px) rotateX(0deg); }
+  94% { transform: perspective(500px) rotateX(9deg); }
+}
+@keyframes status-pulse {
+  0%, 100% { background-color: rgba(215, 38, 61, .10); }
+  50% { background-color: rgba(215, 38, 61, .22); }
 }
 
 /* ---- Modal / sheet animations ---- */

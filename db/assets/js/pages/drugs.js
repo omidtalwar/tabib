@@ -259,12 +259,22 @@ export default function render(outlet, ctx) {
   const listHost = el("div", {}, loading());
   outlet.append(el("div", { class: "space-y-5" }, [toolbar(t("drugs.title"), controls), listHost]));
 
+  // Row/card highlight by urgency: expired or out-of-stock → red (animated),
+  // low stock or expiring-soon → amber. Empty string otherwise.
+  function statusClass(d) {
+    const ex = toDate(d.expiryDate) ? expiryStatus(d.expiryDate) : null;
+    const sk = stockStatus(d).key;
+    if ((ex && ex.key === "expired") || sk === "out") return "status-danger status-anim";
+    if (sk === "low" || (ex && ex.key === "expiring")) return "status-warn";
+    return "";
+  }
+
   // One drug as a clean, centered card for the grid view.
   function drugCard(d) {
     const st = stockStatus(d);
     const kind = st.key === "out" ? "danger" : st.key === "low" ? "warn" : "ok";
     const ex = toDate(d.expiryDate) ? expiryStatus(d.expiryDate) : null;
-    return el("div", { class: "item-card" }, [
+    return el("div", { class: ("item-card " + statusClass(d)).trim() }, [
       el("div", { class: "item-card-title", title: d.name || "" }, d.name || "—"),
       el("div", { class: "item-card-sub" }, d.genericName || d.category || ""),
       el("div", { class: "item-card-price" }, money(d.sellingPrice)),
@@ -334,7 +344,7 @@ export default function render(outlet, ctx) {
       { label: t("drugs.colExpiry"), render: expiryCell },
       { label: t("drugs.colFlags"), html: true, render: (d) => d.isControlled ? badge(t("status.controlled"), "warn") : "" },
       { label: "", render: actions },
-    ], rows, { empty: t("drugs.empty"), emptyHint: t("drugs.emptyHint") }));
+    ], rows, { empty: t("drugs.empty"), emptyHint: t("drugs.emptyHint"), rowClass: statusClass }));
   }
 
   const off = watch(pid, "drugs", { onData: (d) => { drugs = d; paint(); }, onError: () => { drugs = []; paint(); } });
