@@ -32,7 +32,13 @@ export default function render(outlet, ctx) {
     for (const s of list) {
       revenue += num(s.total);
       if ((s.paymentMethod || "") === "cash") cash += num(s.total);
-      for (const it of items(s)) { const dr = dm[it.drugId]; profit += num(it.subtotal) - (dr ? num(dr.unitPrice) : 0) * num(it.quantity); }
+      // Gross profit = net sales (excl. tax) − cost of goods sold. We use
+      // (total − tax), NOT the raw line subtotals, so any discount AND insurance
+      // coverage are deducted from profit exactly as they are from revenue —
+      // otherwise a discounted sale overstates profit.
+      let cogs = 0;
+      for (const it of items(s)) { const dr = dm[it.drugId]; cogs += (dr ? num(dr.unitPrice) : 0) * num(it.quantity); }
+      profit += (num(s.total) - num(s.taxAmount)) - cogs;
     }
     return { revenue, profit, cash, count: list.length };
   }
