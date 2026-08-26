@@ -131,6 +131,8 @@
   "status.controlled": "Controlled",
 
   "drugs.title": "Drugs",
+  "drugs.viewList": "List view",
+  "drugs.viewGrid": "Grid view",
   "drugs.add": "Add drug",
   "drugs.searchPh": "Search name, generic, brand…",
   "drugs.allCategories": "All categories",

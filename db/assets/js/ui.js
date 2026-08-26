@@ -265,27 +265,12 @@ export function emptyState(title, hint) {
   ]);
 }
 
-/* ---------------- data table ----------------
- * columns: [{ label, render(row)->(node|string), html?:bool }]
- * A render() returning a DOM node is appended; a string is set as text unless
- * the column sets html:true (used for badge markup). */
-export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "", pageSize = 200 } = {}) {
-  if (!rows || !rows.length) return emptyState(empty, emptyHint);
-  const head = el("tr", {}, columns.map((c) => el("th", {}, c.label)));
-  const buildRow = (r) =>
-    el("tr", {}, columns.map((c) => {
-      const td = el("td", {});
-      const v = c.render ? c.render(r) : "";
-      if (v == null || v === "") td.textContent = "—";
-      else if (v.nodeType) td.append(v);
-      else if (c.html) td.innerHTML = v;
-      else td.textContent = String(v);
-      return td;
-    }));
-  // Numbered pagination: each page REPLACES the visible rows (so a long list
-  // never builds tens of thousands of DOM rows at once, and switching pages
-  // doesn't stack old data). Controls are hidden when everything fits on one page.
-  const tbody = el("tbody", {});
+/* ---------------- shared numbered pager ----------------
+ * Builds a "Previous · 1 2 3 · Next" control (with ellipsis for long lists) and
+ * drives paging by calling renderSlice(currentPageRows) — which REPLACES the
+ * visible items, so switching pages never stacks old data or floods the DOM.
+ * Returns the pager element (empty/hidden when everything fits on one page). */
+function paginator(rows, pageSize, renderSlice) {
   const pager = el("div", { class: "mt-3 flex flex-wrap items-center justify-center gap-1.5" });
   const totalPages = Math.ceil(rows.length / pageSize);
   let page = 1;
@@ -312,30 +297,67 @@ export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "
     return items;
   };
 
-  function renderPage(p) {
+  function go(p) {
     page = Math.min(Math.max(1, p), totalPages);
-    tbody.replaceChildren();
-    rows.slice((page - 1) * pageSize, page * pageSize).forEach((r) => tbody.append(buildRow(r)));
+    renderSlice(rows.slice((page - 1) * pageSize, page * pageSize));
     pager.replaceChildren();
     if (totalPages <= 1) return;
-    pager.append(pageBtn(t("common.prev"), { disabled: page === 1, onClick: () => renderPage(page - 1) }));
+    pager.append(pageBtn(t("common.prev"), { disabled: page === 1, onClick: () => go(page - 1) }));
     for (const it of pageItems()) {
       if (it === "…") {
         const dots = el("span", {}, "…");
         dots.style.cssText = "padding:0 4px;color:#6C7B7A";
         pager.append(dots);
       } else {
-        pager.append(pageBtn(it, { active: it === page, onClick: () => renderPage(it) }));
+        pager.append(pageBtn(it, { active: it === page, onClick: () => go(it) }));
       }
     }
-    pager.append(pageBtn(t("common.next"), { disabled: page === totalPages, onClick: () => renderPage(page + 1) }));
+    pager.append(pageBtn(t("common.next"), { disabled: page === totalPages, onClick: () => go(page + 1) }));
   }
-  renderPage(1);
+  go(1);
+  return pager;
+}
 
+/* ---------------- data table ----------------
+ * columns: [{ label, render(row)->(node|string), html?:bool }]
+ * A render() returning a DOM node is appended; a string is set as text unless
+ * the column sets html:true (used for badge markup). */
+export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "", pageSize = 100 } = {}) {
+  if (!rows || !rows.length) return emptyState(empty, emptyHint);
+  const head = el("tr", {}, columns.map((c) => el("th", {}, c.label)));
+  const buildRow = (r) =>
+    el("tr", {}, columns.map((c) => {
+      const td = el("td", {});
+      const v = c.render ? c.render(r) : "";
+      if (v == null || v === "") td.textContent = "—";
+      else if (v.nodeType) td.append(v);
+      else if (c.html) td.innerHTML = v;
+      else td.textContent = String(v);
+      return td;
+    }));
+  const tbody = el("tbody", {});
+  const pager = paginator(rows, pageSize, (slice) => {
+    tbody.replaceChildren();
+    slice.forEach((r) => tbody.append(buildRow(r)));
+  });
   return el("div", { class: "card overflow-x-auto" }, [
     el("table", { class: "table" }, [el("thead", {}, head), tbody]),
     pager,
   ]);
+}
+
+/* ---------------- card grid ----------------
+ * A clean, centered, responsive grid of cards with the same numbered pager.
+ * renderCard(item) -> a DOM node. minCardWidth controls how many fit per row. */
+export function cardGrid(items, renderCard, { empty = "Nothing here yet", emptyHint = "", pageSize = 100, minCardWidth = 230 } = {}) {
+  if (!items || !items.length) return emptyState(empty, emptyHint);
+  const grid = el("div", { class: "card-grid" });
+  grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${minCardWidth}px, 1fr))`;
+  const pager = paginator(items, pageSize, (slice) => {
+    grid.replaceChildren();
+    slice.forEach((it) => grid.append(renderCard(it)));
+  });
+  return el("div", {}, [grid, pager]);
 }
 
 /* ---------------- form modal ----------------

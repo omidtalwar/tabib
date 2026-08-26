@@ -1,6 +1,6 @@
 /** Drugs / Catalog — live list + create/edit/restock/soft-delete. */
 import { watch, create, update, softDelete, recordAdjustment, commitRestock, newBatch, uuid, readAll, where, toDate, toIso, commitLocal } from "../repo.js";
-import { el, table, searchInput, toolbar, badge, money, fmtDate, fmtDateGreg, stockStatus, expiryStatus, loading, formModal, modal, confirmDialog, toast, iconButton, ICON, filterSelect, periodPicker } from "../ui.js";
+import { el, table, cardGrid, searchInput, toolbar, badge, money, fmtDate, fmtDateGreg, stockStatus, expiryStatus, loading, formModal, modal, confirmDialog, toast, iconButton, ICON, filterSelect, periodPicker } from "../ui.js";
 import { t } from "../i18n.js";
 
 // Full therapeutic category list. Keep these strings identical to the Flutter
@@ -54,6 +54,9 @@ const UNITS = [
 export default function render(outlet, ctx) {
   const pid = ctx.pharmacyId;
   let drugs = null, q = "", category = "", status = "";
+  // List (table) or grid (cards) view — remembered across visits.
+  let view = "list";
+  try { view = localStorage.getItem("tabib_drugs_view") || "list"; } catch {}
 
   async function drugForm(existing) {
     const suppliers = await readAll(pid, "suppliers").catch(() => []);
@@ -238,9 +241,46 @@ export default function render(outlet, ctx) {
   // "All" so nothing is hidden until the user narrows it.
   const periodPick = periodPicker(() => paint());
 
-  const controls = el("div", { class: "flex flex-wrap items-center gap-2" }, [search, catFilter, statusFilter, periodPick.node, addBtn]);
+  // List / grid view toggle.
+  const ICON_LIST = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>';
+  const ICON_GRID = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
+  const viewToggle = el("div", { class: "view-toggle" });
+  function renderToggle() {
+    const btn = (v, icon, label) => el("button", {
+      class: "view-btn" + (view === v ? " active" : ""), title: label, "aria-label": label,
+      onclick: () => { if (view === v) return; view = v; try { localStorage.setItem("tabib_drugs_view", v); } catch {} renderToggle(); paint(); },
+      html: icon,
+    });
+    viewToggle.replaceChildren(btn("list", ICON_LIST, t("drugs.viewList")), btn("grid", ICON_GRID, t("drugs.viewGrid")));
+  }
+  renderToggle();
+
+  const controls = el("div", { class: "flex flex-wrap items-center gap-2" }, [search, catFilter, statusFilter, periodPick.node, viewToggle, addBtn]);
   const listHost = el("div", {}, loading());
   outlet.append(el("div", { class: "space-y-5" }, [toolbar(t("drugs.title"), controls), listHost]));
+
+  // One drug as a clean, centered card for the grid view.
+  function drugCard(d) {
+    const st = stockStatus(d);
+    const kind = st.key === "out" ? "danger" : st.key === "low" ? "warn" : "ok";
+    const ex = toDate(d.expiryDate) ? expiryStatus(d.expiryDate) : null;
+    return el("div", { class: "item-card" }, [
+      el("div", { class: "item-card-title", title: d.name || "" }, d.name || "—"),
+      el("div", { class: "item-card-sub" }, d.genericName || d.category || ""),
+      el("div", { class: "item-card-price" }, money(d.sellingPrice)),
+      el("div", { class: "item-card-badges" }, [
+        el("span", { html: badge(`${st.label} · ${d.stockQuantity ?? 0}`, kind) }),
+        d.isControlled ? el("span", { html: badge(t("status.controlled"), "warn") }) : null,
+        ex && ex.key === "expired" ? el("span", { html: badge(t("status.expired"), "danger") }) : null,
+      ]),
+      el("div", { class: "item-card-actions" }, [
+        iconButton(ICON.edit, t("common.edit"), () => drugForm(d), { color: "blue" }),
+        iconButton(ICON.restock, t("drugs.restockAdd"), () => restock(d), { color: "teal" }),
+        iconButton('<path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>', t("batch.action"), () => viewBatches(d), { color: "teal" }),
+        iconButton(ICON.remove, t("common.remove"), () => remove(d), { color: "red" }),
+      ]),
+    ]);
+  }
 
   function stockCell(d) {
     const st = stockStatus(d);
@@ -280,6 +320,10 @@ export default function render(outlet, ctx) {
         return status === "in" ? k === "ok" : k === status;
       })
       .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+    if (view === "grid") {
+      listHost.replaceChildren(cardGrid(rows, drugCard, { empty: t("drugs.empty"), emptyHint: t("drugs.emptyHint") }));
+      return;
+    }
     listHost.replaceChildren(table([
       { label: t("drugs.colName"), render: (d) => el("div", {}, [
           el("div", { class: "font-semibold text-ink" }, d.name || "—"),

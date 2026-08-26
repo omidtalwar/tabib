@@ -125,6 +125,8 @@
   "status.controlled": "کنترل‌شده",
 
   "drugs.title": "داروها",
+  "drugs.viewList": "نمای فهرستی",
+  "drugs.viewGrid": "نمای شبکه‌ای",
   "drugs.add": "افزودن دارو",
   "drugs.searchPh": "جستجوی نام، عمومی، برند…",
   "drugs.allCategories": "همه دسته‌ها",

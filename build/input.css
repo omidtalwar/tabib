@@ -110,6 +110,22 @@
 
   /* Softer, more Fluent cards + page chrome */
   .fluent-card { @apply rounded-xl border border-line bg-white p-4; }
+
+  /* ---- List / grid view toggle ---- */
+  .view-toggle { @apply inline-flex overflow-hidden rounded-lg border border-line bg-white; }
+  .view-btn { @apply grid h-9 w-9 place-items-center text-soft transition; }
+  .view-btn:hover { @apply bg-brand-50 text-brand-700; }
+  .view-btn.active { @apply bg-brand-500 text-white; }
+
+  /* ---- Card grid (clean, centered product cards) ---- */
+  .card-grid { @apply grid gap-3.5; }
+  .item-card { @apply flex flex-col items-center gap-1 rounded-2xl border border-line bg-white p-4 text-center transition; }
+  .item-card:hover { @apply -translate-y-0.5; box-shadow: 0 12px 24px -12px rgba(15, 23, 42, .22); border-color: transparent; }
+  .item-card-title { @apply line-clamp-2 text-sm font-bold leading-snug text-ink; }
+  .item-card-sub { @apply line-clamp-1 text-xs text-soft; min-height: 1rem; }
+  .item-card-price { @apply mt-0.5 text-base font-extrabold text-brand-600; }
+  .item-card-badges { @apply mt-1 flex flex-wrap items-center justify-center gap-1; }
+  .item-card-actions { @apply mt-2.5 flex items-center justify-center gap-1 border-t border-line pt-2.5; width: 100%; }
 }
 
 /* ---- Modal / sheet animations ---- */

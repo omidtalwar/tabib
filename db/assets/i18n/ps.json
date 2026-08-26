@@ -125,6 +125,8 @@
   "status.controlled": "کنټرول شوی",
 
   "drugs.title": "درمل",
+  "drugs.viewList": "د لیست بڼه",
+  "drugs.viewGrid": "د جالۍ بڼه",
   "drugs.add": "درمل اضافه کړئ",
   "drugs.searchPh": "د نوم، عمومي، برنډ لټون…",
   "drugs.allCategories": "ټولې کټګورۍ",
