@@ -124,7 +124,7 @@
 
   /* ---- Card grid (clean, centered product cards) ---- */
   .card-grid { @apply grid gap-3.5; }
-  .item-card { @apply flex flex-col items-center gap-1 rounded-2xl border border-line bg-white p-4 text-center transition; }
+  .item-card { @apply flex flex-col items-center gap-1 rounded-2xl border bg-white p-4 text-center transition; border-color: rgba(14, 165, 155, .32); box-shadow: 0 1px 2px rgba(15, 23, 42, .05); }
   .item-card:hover { @apply -translate-y-0.5; box-shadow: 0 12px 24px -12px rgba(15, 23, 42, .22); border-color: transparent; }
   .item-card-title { @apply line-clamp-2 text-sm font-bold leading-snug text-ink; }
   .item-card-sub { @apply line-clamp-1 text-xs text-soft; min-height: 1rem; }
