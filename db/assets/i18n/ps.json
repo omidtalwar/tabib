@@ -16,6 +16,8 @@
   "common.print": "چاپ / PDF",
   "common.apply": "پلي کول",
   "common.showMore": "نور ښکاره کړه",
+  "common.prev": "مخکنی",
+  "common.next": "راتلونکی",
   "common.required": "{label} اړین دی.",
   "common.couldntSave": "ثبت نشو. بیا هڅه وکړئ.",
 

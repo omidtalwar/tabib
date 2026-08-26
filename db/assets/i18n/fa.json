@@ -16,6 +16,8 @@
   "common.print": "چاپ / PDF",
   "common.apply": "اعمال",
   "common.showMore": "نمایش بیشتر",
+  "common.prev": "قبلی",
+  "common.next": "بعدی",
   "common.required": "{label} الزامی است.",
   "common.couldntSave": "ذخیره نشد. دوباره تلاش کنید.",
 

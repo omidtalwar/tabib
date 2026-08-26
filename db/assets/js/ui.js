@@ -282,25 +282,59 @@ export function table(columns, rows, { empty = "Nothing here yet", emptyHint = "
       else td.textContent = String(v);
       return td;
     }));
-  // Render rows in capped batches so a very long list (years of sales) never
-  // freezes the browser by building tens of thousands of DOM rows at once. Only
-  // affects lists longer than pageSize; short breakdown tables are unchanged.
+  // Numbered pagination: each page REPLACES the visible rows (so a long list
+  // never builds tens of thousands of DOM rows at once, and switching pages
+  // doesn't stack old data). Controls are hidden when everything fits on one page.
   const tbody = el("tbody", {});
-  const moreWrap = el("div", { class: "mt-3 flex justify-center" });
-  let shown = 0;
-  function showNext() {
-    rows.slice(shown, shown + pageSize).forEach((r) => tbody.append(buildRow(r)));
-    shown += Math.min(pageSize, rows.length - shown);
-    moreWrap.replaceChildren();
-    if (shown < rows.length) {
-      moreWrap.append(el("button", { class: "btn-ghost", onclick: showNext },
-        `${t("common.showMore")} (${rows.length - shown})`));
+  const pager = el("div", { class: "mt-3 flex flex-wrap items-center justify-center gap-1.5" });
+  const totalPages = Math.ceil(rows.length / pageSize);
+  let page = 1;
+
+  const pageBtn = (label, { active = false, disabled = false, onClick } = {}) => {
+    const b = el("button", { onclick: (disabled || active) ? undefined : onClick }, String(label));
+    b.style.cssText = "min-width:34px;height:34px;padding:0 10px;border-radius:9px;font-size:13px;font-weight:600;"
+      + "border:1px solid #e6ebea;background:#fff;color:#13201f;cursor:pointer;"
+      + (active ? "background:#0EA59B;border-color:#0EA59B;color:#fff;cursor:default;" : "")
+      + (disabled ? "opacity:.45;cursor:not-allowed;" : "");
+    if (disabled) b.disabled = true;
+    return b;
+  };
+
+  // Page numbers with ellipsis for long lists: 1 … 4 5 6 … 20
+  const pageItems = () => {
+    if (totalPages <= 7) return Array.from({ length: totalPages }, (_, i) => i + 1);
+    const items = [1];
+    const left = Math.max(2, page - 1), right = Math.min(totalPages - 1, page + 1);
+    if (left > 2) items.push("…");
+    for (let i = left; i <= right; i++) items.push(i);
+    if (right < totalPages - 1) items.push("…");
+    items.push(totalPages);
+    return items;
+  };
+
+  function renderPage(p) {
+    page = Math.min(Math.max(1, p), totalPages);
+    tbody.replaceChildren();
+    rows.slice((page - 1) * pageSize, page * pageSize).forEach((r) => tbody.append(buildRow(r)));
+    pager.replaceChildren();
+    if (totalPages <= 1) return;
+    pager.append(pageBtn(t("common.prev"), { disabled: page === 1, onClick: () => renderPage(page - 1) }));
+    for (const it of pageItems()) {
+      if (it === "…") {
+        const dots = el("span", {}, "…");
+        dots.style.cssText = "padding:0 4px;color:#6C7B7A";
+        pager.append(dots);
+      } else {
+        pager.append(pageBtn(it, { active: it === page, onClick: () => renderPage(it) }));
+      }
     }
+    pager.append(pageBtn(t("common.next"), { disabled: page === totalPages, onClick: () => renderPage(page + 1) }));
   }
-  showNext();
+  renderPage(1);
+
   return el("div", { class: "card overflow-x-auto" }, [
     el("table", { class: "table" }, [el("thead", {}, head), tbody]),
-    moreWrap,
+    pager,
   ]);
 }
 

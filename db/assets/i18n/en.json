@@ -21,6 +21,8 @@
   "common.print": "Print / PDF",
   "common.apply": "Apply",
   "common.showMore": "Show more",
+  "common.prev": "Previous",
+  "common.next": "Next",
   "common.required": "{label} is required.",
   "common.couldntSave": "Couldn't save. Try again.",
 
