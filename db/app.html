@@ -32,7 +32,7 @@
     <aside class="flex flex-col border-e border-line bg-white/40 md:sticky md:top-0 md:h-screen">
       <div class="side-profile">
         <div id="avatar" class="side-avatar">P</div>
-        <div class="min-w-0">
+        <div class="min-w-0 text-center">
           <p id="pharmacyName" class="side-name truncate">—</p>
           <p id="sideRole" class="side-email truncate">Pharmacy</p>
         </div>
@@ -63,8 +63,8 @@
           <span id="syncDot" class="inline-flex items-center" title="Online"></span>
           <div class="relative">
             <button id="userBtn" class="user-trigger" aria-haspopup="true" aria-expanded="false">
-              <span id="headerAvatar" class="grid h-7 w-7 flex-none place-items-center rounded-full text-[11px] font-bold text-white" style="background-image:linear-gradient(135deg,#26b3a6,#0A7F77)">P</span>
-              <span id="userEmail" class="hidden max-w-[150px] truncate text-xs font-medium text-ink sm:inline"></span>
+              <img src="assets/gmail.png" alt="Gmail" class="h-5 w-5 flex-none" />
+              <span id="userEmail" class="hidden max-w-[140px] truncate text-xs font-medium text-ink sm:inline"></span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="text-soft" style="width:14px;height:14px"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="userMenu" class="menu hidden">
@@ -212,7 +212,7 @@
           elm.textContent = initial;
         }
       };
-      ["avatar", "headerAvatar", "menuAvatar"].forEach(setAvatar);
+      ["avatar", "menuAvatar"].forEach(setAvatar);
       const displayName = session.displayName || (email.split("@")[0] || "User").replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
       document.getElementById("menuName").textContent = displayName;
       document.getElementById("menuEmail").textContent = email;
@@ -286,7 +286,9 @@
         document.getElementById("switcherHost").append(wrap);
       }
 
-      document.getElementById("userEmail").textContent = session.email || "";
+      // Header shows just the username (before @), not the full address — the
+      // full email still lives in the dropdown menu.
+      document.getElementById("userEmail").textContent = (session.email || "").split("@")[0];
       document.getElementById("logoutBtn").addEventListener("click", () =>
         logout().then(() => location.replace("./index.html")));
 
