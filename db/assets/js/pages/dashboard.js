@@ -119,14 +119,15 @@ export default function render(outlet, ctx) {
     return el("div", { class: "flex flex-wrap items-center gap-2" }, kids);
   }
 
-  function kpiCard({ label, value, change, goodWhenUp = true, spark, sparkColor, trendKey = "dash.vsYest" }) {
+  function kpiCard({ label, value, change, goodWhenUp = true, spark, sparkColor, trendKey = "dash.vsYest", accent }) {
     const up = change > 0, flat = change === 0;
     const good = goodWhenUp ? up : !up;
     const arrow = flat ? "" : up ? "▲" : "▼";
     const trend = change == null ? null : el("span", {
       class: "inline-flex items-center gap-1 text-xs font-semibold " + (flat ? "text-soft" : good ? "text-ok" : "text-danger"),
     }, `${arrow} ${Math.abs(change)}% ${t(trendKey)}`);
-    return el("div", { class: "kpi" }, [
+    // A colored left accent stripe ties each KPI to the app's section palette.
+    return el("div", { class: "kpi", style: accent ? `border-inline-start:4px solid ${accent}` : "" }, [
       el("span", { class: "kpi-label" }, label),
       el("div", { class: "flex items-end justify-between gap-2" }, [
         el("span", { class: "kpi-value" }, value),
@@ -292,12 +293,12 @@ export default function render(outlet, ctx) {
     // cashiers (staff) see only their operational numbers.
     const isAdmin = ctx.session.role === "admin";
     const kpis = el("div", { class: "grid grid-cols-2 gap-3 lg:grid-cols-6" }, [
-      kpiCard({ label: lblSales, value: money(curRevenue), change: pct(curRevenue, prevRevenue), trendKey, spark: days7.map((x) => x.revenue), sparkColor: "#0EA59B" }),
-      isAdmin ? kpiCard({ label: lblProfit, value: money(curProfit), change: pct(curProfit, prevProfit), trendKey, spark: days7.map((x) => x.profit), sparkColor: "#1F9D55" }) : null,
-      kpiCard({ label: t("dash.kpiInvoices"), value: String(curF.count), change: pct(curF.count, prevF.count), trendKey }),
-      isAdmin ? kpiCard({ label: t("dash.kpiCash"), value: money(cashDrawer) }) : null,
-      isAdmin ? kpiCard({ label: t("dash.kpiStock"), value: money(stockValue) }) : null,
-      isAdmin ? kpiCard({ label: lblExpenses, value: money(expCur), change: pct(expCur, expPrev), trendKey, goodWhenUp: false, spark: expDays7, sparkColor: "#E8554E" }) : null,
+      kpiCard({ label: lblSales, value: money(curRevenue), change: pct(curRevenue, prevRevenue), trendKey, spark: days7.map((x) => x.revenue), sparkColor: "#0EA59B", accent: "#0EA59B" }),
+      isAdmin ? kpiCard({ label: lblProfit, value: money(curProfit), change: pct(curProfit, prevProfit), trendKey, spark: days7.map((x) => x.profit), sparkColor: "#1F9D55", accent: "#1F9D55" }) : null,
+      kpiCard({ label: t("dash.kpiInvoices"), value: String(curF.count), change: pct(curF.count, prevF.count), trendKey, accent: "#2F6FED" }),
+      isAdmin ? kpiCard({ label: t("dash.kpiCash"), value: money(cashDrawer), accent: "#F0A92C" }) : null,
+      isAdmin ? kpiCard({ label: t("dash.kpiStock"), value: money(stockValue), accent: "#7C5CFC" }) : null,
+      isAdmin ? kpiCard({ label: lblExpenses, value: money(expCur), change: pct(expCur, expPrev), trendKey, goodWhenUp: false, spark: expDays7, sparkColor: "#E8554E", accent: "#E8554E" }) : null,
     ]);
 
     const alerts = el("div", { class: "flex flex-wrap items-center gap-2" }, [

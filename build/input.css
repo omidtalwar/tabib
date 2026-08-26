@@ -10,6 +10,11 @@
   body { @apply bg-[#F2F5F5] text-ink font-sans antialiased; }
   [dir="rtl"] body { @apply font-rtl; }
 
+  /* Branded gradient wash for the login screen (ties into the colorful nav). */
+  .auth-bg { background: radial-gradient(1100px 560px at 50% -14%, #cdeeea 0%, #e6f2f1 42%, #F2F5F5 100%); }
+  /* Subtle teal wash in the app canvas so it isn't a flat grey. */
+  .app-canvas { background: radial-gradient(900px 460px at 100% 0, #e7f4f1 0%, rgba(231, 244, 241, 0) 55%), #F2F5F5; }
+
   /* Visible keyboard focus — required for fast, accessible data entry. */
   :focus-visible { @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white; }
 
