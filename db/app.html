@@ -30,9 +30,9 @@
   </div>
 
   <!-- App shell (revealed after guard passes) -->
-  <div id="shell" class="hidden md:grid md:grid-cols-[260px_1fr] min-h-screen">
+  <div id="shell" class="hidden md:grid md:grid-cols-[156px_1fr] min-h-screen">
     <!-- Sidebar -->
-    <aside class="flex flex-col border-e border-line bg-white/40 md:sticky md:top-0 md:h-screen md:overflow-y-auto">
+    <aside class="flex flex-col border-e border-line bg-white/40 md:sticky md:top-0 md:h-screen">
       <div class="side-profile">
         <div id="avatar" class="side-avatar">P</div>
         <div class="min-w-0">
@@ -40,7 +40,18 @@
           <p id="sideRole" class="side-email truncate">Pharmacy</p>
         </div>
       </div>
-      <nav id="nav" class="flex flex-col"></nav>
+      <!-- Nav scroll area with custom up/down arrows instead of a scrollbar -->
+      <div class="relative min-h-0 flex-1">
+        <div id="navScroll" class="no-scrollbar h-full overflow-y-auto">
+          <nav id="nav" class="flex flex-col"></nav>
+        </div>
+        <button id="navUp" class="nav-arrow nav-arrow-top hidden" aria-label="Scroll to top">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>
+        </button>
+        <button id="navDown" class="nav-arrow nav-arrow-bottom hidden" aria-label="Scroll down">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
     </aside>
 
     <!-- Main -->
@@ -222,6 +233,26 @@
         a.innerHTML = `<span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.icon}</svg></span><span class="nav-label">${t("nav." + page)}</span>`;
         nav.append(a);
         links[page] = a;
+      }
+
+      // Custom scroll affordance for the nav: no scrollbar — instead a down
+      // arrow appears at the bottom when more tiles are below, and an up arrow
+      // at the top (to jump back up) once scrolled down. Clicking glides there.
+      {
+        const navScroll = document.getElementById("navScroll");
+        const navUp = document.getElementById("navUp");
+        const navDown = document.getElementById("navDown");
+        const updateNavArrows = () => {
+          const { scrollTop, scrollHeight, clientHeight } = navScroll;
+          const overflow = scrollHeight - clientHeight > 4;
+          navUp.classList.toggle("hidden", !overflow || scrollTop <= 2);
+          navDown.classList.toggle("hidden", !overflow || scrollTop + clientHeight >= scrollHeight - 2);
+        };
+        navUp.addEventListener("click", () => navScroll.scrollTo({ top: 0, behavior: "smooth" }));
+        navDown.addEventListener("click", () => navScroll.scrollTo({ top: navScroll.scrollHeight, behavior: "smooth" }));
+        navScroll.addEventListener("scroll", updateNavArrows, { passive: true });
+        addEventListener("resize", updateNavArrows);
+        requestAnimationFrame(updateNavArrows);
       }
 
       // Pharmacy switcher chip in the header: shop icon + name (dropdown if >1).
