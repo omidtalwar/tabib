@@ -28,6 +28,24 @@ let _ctxBase = null;       // { session, pharmacyId }
 let _outlet = null;
 let _onNavigate = null;    // cb(page) for sidebar highlight + title
 let _cleanup = null;
+let _navSeq = 0;           // guards against a slow page painting over a newer one
+
+// A shimmer skeleton shown the instant a page starts loading, so navigation
+// never flashes blank (or, worse, the previous page's leftovers). Generic on
+// purpose: a title bar + a grid of cards works as a placeholder for every page.
+function skeleton() {
+  const wrap = document.createElement("div");
+  wrap.className = "space-y-5";
+  wrap.innerHTML =
+    '<div class="flex items-center justify-between gap-3">'
+    + '<div class="sk sk-line" style="width:170px;height:22px"></div>'
+    + '<div class="flex gap-2"><div class="sk sk-chip"></div><div class="sk sk-chip"></div></div>'
+    + '</div>'
+    + '<div class="sk-grid">'
+    + Array.from({ length: 8 }).map(() => '<div class="sk sk-card"></div>').join("")
+    + '</div>';
+  return wrap;
+}
 
 export function startRouter({ outlet, session, pharmacyId, onNavigate }) {
   _outlet = outlet;
@@ -61,15 +79,24 @@ async function handle() {
     return;
   }
 
+  const seq = ++_navSeq;
   if (typeof _cleanup === "function") { try { _cleanup(); } catch {} _cleanup = null; }
-  _outlet.replaceChildren();
+  _outlet.replaceChildren(skeleton());   // instant shimmer feedback
   _onNavigate && _onNavigate(safePage);
 
   try {
     const mod = await import(`./pages/${safePage}.js`);
+    if (seq !== _navSeq) return;          // a newer navigation superseded us
+    _outlet.replaceChildren();            // clear the skeleton before the page mounts
     const ctx = { pharmacyId: pid, session: _ctxBase.session, params };
-    _cleanup = await mod.default(_outlet, ctx);
+    const cleanup = await mod.default(_outlet, ctx);
+    if (seq !== _navSeq) {                 // superseded while the page was mounting
+      if (typeof cleanup === "function") { try { cleanup(); } catch {} }
+      return;
+    }
+    _cleanup = cleanup;
   } catch (err) {
+    if (seq !== _navSeq) return;
     console.error(`route(${safePage})`, err);
     _outlet.replaceChildren();
     const div = document.createElement("div");

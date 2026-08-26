@@ -1,15 +1,16 @@
 /* Tabib Pharmacy — service worker (offline app shell).
  *
  * Strategy:
- *  - App's own HTML/JS/CSS: network-first (fresh when online, cache offline).
- *    This keeps updates instant while still working offline.
+ *  - App HTML navigations: network-first (fresh when online, cached shell offline).
+ *  - App JS/CSS/JSON assets: cache-first for instant page loads — safe because the
+ *    whole versioned cache is replaced on each deploy (bump CACHE_VERSION).
  *  - Firebase SDK scripts (gstatic): cache-first (stable, versioned URLs).
  *  - Firestore/Auth/Google APIs: BYPASS — the Firestore SDK manages its own
  *    online/offline cache and write queue; we must never intercept those.
  *
  * Bump CACHE_VERSION to force clients onto fresh assets.
  */
-const CACHE_VERSION = "tabib-rx-v39";
+const CACHE_VERSION = "tabib-rx-v40";
 
 // Same-origin shell to precache so the portal opens offline after install.
 const SHELL = [
@@ -115,8 +116,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Same-origin app assets → network-first with cache fallback.
+  // Same-origin requests.
   if (url.origin === self.location.origin) {
+    // HTML navigations → network-first (prompt updates + offline shell fallback).
+    if (req.mode === "navigate") { event.respondWith(networkFirst(req)); return; }
+    // Static assets (JS/CSS/JSON) → cache-first for INSTANT page loads. Safe
+    // because the whole versioned cache is replaced on every deploy (CACHE_VERSION
+    // bump), so this never serves a stale asset across versions — only a fast one.
+    if (/\.(js|css|json)$/i.test(url.pathname)) { event.respondWith(cacheFirst(req)); return; }
     event.respondWith(networkFirst(req));
   }
 });
