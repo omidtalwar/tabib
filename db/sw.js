@@ -10,7 +10,7 @@
  *
  * Bump CACHE_VERSION to force clients onto fresh assets.
  */
-const CACHE_VERSION = "tabib-rx-v41";
+const CACHE_VERSION = "tabib-rx-v42";
 
 // Same-origin shell to precache so the portal opens offline after install.
 const SHELL = [
@@ -19,6 +19,8 @@ const SHELL = [
   "./app.html",
   "./manifest.webmanifest",
   "./assets/icon.png",
+  "./assets/fonts/PlusJakartaSans.ttf",
+  "./assets/fonts/Vazirmatn.ttf",
   "./assets/css/tailwind.css",
   "./assets/js/firebase.js",
   "./assets/js/session.js",
@@ -124,7 +126,7 @@ self.addEventListener("fetch", (event) => {
     // Static assets (JS/CSS/JSON) → cache-first for INSTANT page loads. Safe
     // because the whole versioned cache is replaced on every deploy (CACHE_VERSION
     // bump), so this never serves a stale asset across versions — only a fast one.
-    if (/\.(js|css|json)$/i.test(url.pathname)) { event.respondWith(cacheFirst(req)); return; }
+    if (/\.(js|css|json|ttf|woff2?)$/i.test(url.pathname)) { event.respondWith(cacheFirst(req)); return; }
     event.respondWith(networkFirst(req));
   }
 });

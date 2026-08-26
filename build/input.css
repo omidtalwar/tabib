@@ -2,8 +2,19 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ---- Fonts (self-host or swap for local files before production) ---- */
-/* Kept as a single import; only Latin + Arabic subsets are needed. */
+/* ---- Self-hosted fonts (work fully offline; no Google Fonts CDN) ----
+ * Variable TTFs cover weights 400–700 in one file each. Paths are relative to
+ * the built CSS at db/assets/css/tailwind.css → ../fonts/. */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("../fonts/PlusJakartaSans.ttf") format("truetype");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("../fonts/Vazirmatn.ttf") format("truetype");
+  font-weight: 400 700; font-style: normal; font-display: swap;
+}
 
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
