@@ -40,7 +40,7 @@
           <p id="sideRole" class="side-email truncate">Pharmacy</p>
         </div>
       </div>
-      <nav id="nav" class="flex flex-1 flex-col gap-2 px-3 pb-4"></nav>
+      <nav id="nav" class="grid grid-cols-2 content-start gap-2.5 px-3 pb-4"></nav>
     </aside>
 
     <!-- Main -->
@@ -207,14 +207,9 @@
       document.getElementById("menuEmail").textContent = email;
       document.getElementById("sideRole").textContent = t(session.role === "admin" ? "app.roleAdmin" : "app.roleStaff");
 
-      // Build sidebar nav (pill cards with a glossy per-section icon) — only
-      // pages this role may open. Each tile carries its accent color via CSS
-      // vars (--nav-c / --nav-c2) that drive the icon gradient + active border.
-      const lighten = (hex) => {
-        const v = parseInt(hex.slice(1), 16);
-        let r = (v >> 16) + 40, g = ((v >> 8) & 255) + 40, b = (v & 255) + 40;
-        return `rgb(${Math.min(255, r)},${Math.min(255, g)},${Math.min(255, b)})`;
-      };
+      // Build sidebar nav (solid color-fill tiles, 2 per row, centered icon +
+      // title) — only pages this role may open. Each tile's fill is its section
+      // color, carried via the --nav-c CSS var.
       const navPages = allowedFor(session.role);
       const nav = document.getElementById("nav");
       const links = {};
@@ -224,9 +219,7 @@
         a.href = `#/p/${active}/${page}`;
         a.className = "nav-tile";
         a.style.setProperty("--nav-c", n.color);
-        a.style.setProperty("--nav-c2", lighten(n.color));
-        a.innerHTML = `<span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.icon}</svg></span><span class="nav-label">${t("nav." + page)}</span><span class="nav-dot"></span>`;
-        if (page === "support") a.classList.add("mt-auto"); // keep Support/Settings as bottom utility items
+        a.innerHTML = `<span class="nav-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${n.icon}</svg></span><span class="nav-label">${t("nav." + page)}</span>`;
         nav.append(a);
         links[page] = a;
       }

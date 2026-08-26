@@ -90,15 +90,14 @@
   .side-name { @apply text-sm font-bold leading-tight text-ink; }
   .side-email { @apply text-xs text-soft; }
 
-  /* ---- Pill-style card nav (per-item accent via --nav-c / --nav-c2) ---- */
-  .nav-tile { @apply relative flex items-center gap-3 rounded-full px-3 py-2 text-sm font-bold text-ink transition; background: #f1f5f5; border: 1px solid transparent; }
-  .nav-tile:hover { @apply bg-white; border-color: theme(colors.line); box-shadow: 0 6px 18px rgba(15, 23, 42, .07); }
-  .nav-tile.active { @apply bg-white; border-color: var(--nav-c, theme(colors.brand.500)); box-shadow: 0 6px 18px rgba(15, 23, 42, .09); }
-  .nav-tile .nav-label { @apply flex-1 truncate; }
-  .nav-dot { @apply flex-none; }
-  .nav-tile.active .nav-dot { @apply h-2 w-2 rounded-full; background: var(--nav-c, theme(colors.brand.500)); }
-  .nav-ico { @apply grid h-9 w-9 flex-none place-items-center rounded-full text-white; background-image: linear-gradient(135deg, var(--nav-c, theme(colors.brand.400)), var(--nav-c2, theme(colors.brand.600))); box-shadow: 0 4px 12px -3px var(--nav-c, theme(colors.brand.500)); }
-  .nav-ico svg { @apply h-[18px] w-[18px]; }
+  /* ---- Solid color-card nav (2-per-row tiles; fill via --nav-c) ---- */
+  .nav-tile { @apply relative flex flex-col items-center justify-center gap-2 rounded-2xl px-2 py-4 text-center text-white transition; min-height: 90px; background: var(--nav-c, theme(colors.brand.500)); box-shadow: 0 6px 14px -6px var(--nav-c, theme(colors.brand.500)); }
+  .nav-tile:hover { transform: translateY(-2px); box-shadow: 0 12px 22px -8px var(--nav-c, theme(colors.brand.500)); }
+  .nav-tile.active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--nav-c, theme(colors.brand.500)), 0 12px 22px -8px var(--nav-c, theme(colors.brand.500)); }
+  .nav-tile.active::after { content: ""; @apply absolute rounded-xl; inset: 6px; border: 2px solid rgba(255, 255, 255, .85); }
+  .nav-ico { @apply grid place-items-center text-white; }
+  .nav-ico svg { @apply h-6 w-6; }
+  .nav-label { @apply text-xs font-bold leading-tight; }
 
   /* Softer, more Fluent cards + page chrome */
   .fluent-card { @apply rounded-xl border border-line bg-white p-4; }
