@@ -297,7 +297,7 @@ export default function render(outlet, ctx) {
         iconButton('<path d="M6 9V3h12v6M6 18H4v-5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v5h-2M8 14h8v7H8z"/>', t("rcp.print"), () => printReceipt(s), { color: "blue" }),
         s.returned ? el("span", { class: "self-center", html: badge(t("ret.returned"), "muted") }) : iconButton('<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 5 5v3"/>', t("ret.action"), () => returnSale(s), { color: "red" }),
       ]) },
-    ], rows, { empty: t("sales.empty"), emptyHint: t("sales.emptyHint") })]);
+    ], rows, { empty: t("sales.empty"), emptyHint: t("sales.emptyHint"), pageSize: 10 })]);
   }
 
   function paint() {
