@@ -10,7 +10,7 @@
  *
  * Bump CACHE_VERSION to force clients onto fresh assets.
  */
-const CACHE_VERSION = "tabib-rx-v40";
+const CACHE_VERSION = "tabib-rx-v41";
 
 // Same-origin shell to precache so the portal opens offline after install.
 const SHELL = [
@@ -18,6 +18,7 @@ const SHELL = [
   "./index.html",
   "./app.html",
   "./manifest.webmanifest",
+  "./assets/icon.png",
   "./assets/css/tailwind.css",
   "./assets/js/firebase.js",
   "./assets/js/session.js",
