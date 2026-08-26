@@ -56,8 +56,11 @@
 
     <!-- Main -->
     <div class="flex min-h-screen flex-col">
-      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white px-5 py-2.5">
-        <h1 id="pageTitle" class="text-lg font-bold text-ink">Dashboard</h1>
+      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-white/80 px-5 py-2.5 shadow-sm backdrop-blur-md">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span id="pageIcon" class="grid h-8 w-8 flex-none place-items-center rounded-xl text-white shadow-sm"></span>
+          <h1 id="pageTitle" class="truncate text-lg font-bold text-ink">Dashboard</h1>
+        </div>
         <div class="flex items-center gap-2.5">
           <div id="switcherHost"></div>
           <span id="syncDot" class="inline-flex items-center" title="Online"></span>
@@ -414,6 +417,12 @@
         onNavigate: (page) => {
           for (const [p, a] of Object.entries(links)) a.classList.toggle("active", p === page);
           document.getElementById("pageTitle").textContent = t("nav." + page);
+          // Colored page-icon chip in the header, matching the nav palette.
+          const pi = document.getElementById("pageIcon"), n = NAV[page];
+          if (pi && n) {
+            pi.style.background = n.color;
+            pi.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:18px;height:18px">${n.icon}</svg>`;
+          }
           bumpView(page);
           updateFab(page);
         },
