@@ -1,7 +1,7 @@
 /** Settings — access info + backup/restore + reset-local-cache maintenance. */
 import { terminate, clearIndexedDbPersistence } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { db } from "../firebase.js";
-import { watch, put, callFn, readPharmacy, updatePharmacy } from "../repo.js";
+import { db, isOfflineMode, setOfflineMode } from "../firebase.js";
+import { watch, put, callFn, readPharmacy, updatePharmacy, prefetchOffline } from "../repo.js";
 import { el, table, confirmDialog, toast, formModal, badge, loadingSpinner, withButtonLoading } from "../ui.js";
 import { t } from "../i18n.js";
 import { exportAndDownload, restoreBackup, assertValidBackup, countDocs, downloadJSON } from "../backup.js";
@@ -219,6 +219,44 @@ export default function render(outlet, ctx) {
     el("div", { class: "mt-4" }, [el("button", { class: "btn-danger", onclick: resetLocalCache }, t("set.resetBtn"))]),
   ]);
 
+  // Offline mode — force Firestore fully offline (no sync, no internet) until
+  // the user turns it back on. Toggling reloads so the choice applies cleanly.
+  const offlineCard = (() => {
+    const on = isOfflineMode();
+    const statusBadge = badge(on ? t("set.offlineOn") : t("set.offlineOff"), on ? "warn" : "ok");
+    const btn = el("button", { class: on ? "btn-primary" : "btn-ghost" }, on ? t("set.offlineTurnOff") : t("set.offlineTurnOn"));
+    btn.addEventListener("click", async () => {
+      const goOn = !isOfflineMode();
+      if (goOn) {
+        if (!(await confirmDialog(t("set.offlineConfirm"), { confirmLabel: t("set.offlineGo") }))) return;
+        // Download EVERYTHING first (while still online) so the app is fully
+        // usable offline, THEN cut the network.
+        btn.disabled = true; const orig = btn.textContent;
+        try {
+          await prefetchOffline(ctx.pharmacyId, (done, total) => { btn.textContent = t("set.offlineDownloadingN", { done, total }); });
+          await setOfflineMode(true);
+          toast(t("set.offlineNowOn"), { type: "ok" });
+          setTimeout(() => location.reload(), 500);
+        } catch (e) {
+          btn.disabled = false; btn.textContent = orig;
+          toast(t("set.offlineDownloadFail"), { type: "error" });
+        }
+      } else {
+        await setOfflineMode(false);
+        toast(t("set.offlineNowOff"), { type: "ok" });
+        setTimeout(() => location.reload(), 400);
+      }
+    });
+    return el("div", { class: "card" }, [
+      el("div", { class: "flex items-center justify-between gap-3" }, [
+        el("p", { class: "font-semibold text-ink" }, t("set.offlineTitle")),
+        el("span", { html: statusBadge }),
+      ]),
+      el("p", { class: "mt-1 text-sm text-soft" }, t("set.offlineBody")),
+      el("div", { class: "mt-4" }, [btn]),
+    ]);
+  })();
+
   const sections = [access];
   let off = null;
   let autoCleanup = null;
@@ -277,6 +315,7 @@ export default function render(outlet, ctx) {
     });
   }
 
+  sections.push(offlineCard);
   sections.push(maintenance);
   outlet.append(el("div", { class: "space-y-5" }, sections));
 

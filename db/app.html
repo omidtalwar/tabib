@@ -95,7 +95,7 @@
   </div>
 
   <script type="module">
-    import { isConfigured } from "./assets/js/firebase.js";
+    import { isConfigured, isOfflineMode } from "./assets/js/firebase.js";
     import { requirePharmacySession, logout, currentSession } from "./assets/js/session.js";
     import { startRouter, navigate, PAGES, allowedFor } from "./assets/js/router.js";
     import { pharmacyRef, listOwnedPharmacies, getActivePharmacy, setActivePharmacy, setReadOnly, isReadOnly } from "./assets/js/repo.js";
@@ -376,6 +376,15 @@
       // a small green dot when online, an amber wi-fi-off icon when offline.
       const syncDot = document.getElementById("syncDot");
       function setOnline(on) {
+        // Manual offline mode wins over the auto online/offline dot: a deliberate,
+        // sticky state, shown distinctly so it isn't confused with lost signal.
+        if (isOfflineMode()) {
+          syncDot.title = t("set.offlineOn");
+          syncDot.innerHTML = '<span class="inline-flex items-center gap-1 text-xs font-semibold" style="color:#7C5CFC">'
+            + '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l22 22"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/></svg>'
+            + '<span class="hidden sm:inline">' + t("set.offlineBadge") + '</span></span>';
+          return;
+        }
         syncDot.title = on ? t("app.online") : t("app.offline");
         syncDot.innerHTML = on
           ? '<span class="h-2.5 w-2.5 rounded-full bg-ok"></span>'

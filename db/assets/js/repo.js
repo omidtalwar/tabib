@@ -279,6 +279,27 @@ export async function hasTimestampField(pharmacyId, sub, field = "createdAt") {
   }
 }
 
+// Every collection under a pharmacy — used to warm the offline cache.
+const ALL_COLLECTIONS = [
+  "drugs", "batches", "suppliers", "patients", "sales", "purchases", "returns",
+  "stock_adjustments", "customer_payments", "prescriptions", "expenses", "staff",
+];
+
+/**
+ * Warm the local cache for OFFLINE use: fetch the pharmacy doc + every collection
+ * FROM THE SERVER so all data is available after the network is cut. Per-collection
+ * failures are ignored (e.g. a role that can't read one). Call this while online,
+ * BEFORE disabling the network. onProgress(done, total, collection).
+ */
+export async function prefetchOffline(pharmacyId, onProgress = () => {}) {
+  try { await getDoc(pharmacyRef(pharmacyId)); } catch {}
+  let done = 0;
+  for (const c of ALL_COLLECTIONS) {
+    try { await getDocs(colRef(pharmacyId, c)); } catch (e) { /* ignore per-collection */ }
+    onProgress(++done, ALL_COLLECTIONS.length, c);
+  }
+}
+
 /* ---------------- writes ----------------
  * Documents mirror the app's Isar toMap() wire shape: an explicit string doc id
  * that is ALSO stored in a `firestoreId` field, a local int `id`, ISO date

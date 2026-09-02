@@ -20,6 +20,8 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentSingleTabManager,
+  disableNetwork,
+  enableNetwork,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { getFunctions } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-functions.js";
 
@@ -58,3 +60,22 @@ export const db = initializeFirestore(app, {
 
 // Region must match where the functions are deployed (default us-central1).
 export const functions = getFunctions(app);
+
+/**
+ * Manual "offline mode". When the user turns it ON, Firestore does NO network
+ * at all: reads are served from the local cache and writes are queued locally,
+ * syncing ONLY once the user turns it back off. The preference is persisted, so
+ * the app stays fully offline across reloads until explicitly re-enabled. This
+ * is different from losing connection — it's a deliberate, sticky choice.
+ */
+const OFFLINE_KEY = "tabib_offline_mode";
+export function isOfflineMode() {
+  try { return localStorage.getItem(OFFLINE_KEY) === "1"; } catch { return false; }
+}
+export async function setOfflineMode(on) {
+  try { localStorage.setItem(OFFLINE_KEY, on ? "1" : "0"); } catch {}
+  try { on ? await disableNetwork(db) : await enableNetwork(db); }
+  catch (e) { console.warn("offline-mode toggle failed", e); }
+}
+// Apply the saved preference immediately at startup, before any reads/writes.
+if (isOfflineMode()) { disableNetwork(db).catch(() => {}); }
