@@ -8,7 +8,7 @@ const TABS = ["sales", "inventory", "expiry", "purchases", "financial", "custome
 
 export default function render(outlet, ctx) {
   const pid = ctx.pharmacyId;
-  let drugs = null, sales = null, expenses = null, purchases = null, returns = null;
+  let drugs = null, sales = null, expenses = null, purchases = null, returns = null, payments = [];
   let tab = "sales", preset = "month", expiryWindow = 30;
   let fromPick = null, toPick = null;
   const current = {};
@@ -63,8 +63,9 @@ export default function render(outlet, ctx) {
     hasTimestampField(pid, "expenses", DATE_FIELD.expenses),
     hasTimestampField(pid, "purchases", DATE_FIELD.purchases),
     hasTimestampField(pid, "returns", DATE_FIELD.returns),
-  ]).then(([d, s, e, p, r]) => {
-    drugs = d; tsField.sales = s; tsField.expenses = e; tsField.purchases = p; tsField.returns = r;
+    readAll(pid, "customer_payments"),
+  ]).then(([d, s, e, p, r, pay]) => {
+    drugs = d; tsField.sales = s; tsField.expenses = e; tsField.purchases = p; tsField.returns = r; payments = pay || [];
     ensureData();
   }).catch(() => {
     drugs = []; tsField.sales = tsField.expenses = tsField.purchases = tsField.returns = true;
@@ -118,8 +119,13 @@ export default function render(outlet, ctx) {
       user[s.staffName || "—"] = (user[s.staffName || "—"] || 0) + tot;
       const d = toDate(s.createdAt); const key = d ? d.toISOString().slice(0, 10) : "—";
       day[key] = day[key] || { label: fmtDate(d), value: 0 }; day[key].value += tot;
-      for (const it of parseItems(s)) {
-        const q = num(it.quantity), rev = num(it.subtotal) || num(it.unitPrice) * q; units += q;
+      // Distribute the sale's discount + tax across its lines so per-product
+      // revenue/profit reflect what was actually charged, not the list price.
+      const lines = parseItems(s);
+      const sub = num(s.subtotal) || lines.reduce((a, it) => a + num(it.subtotal), 0);
+      const factor = sub > 0 ? (num(s.total) - num(s.taxAmount)) / sub : 1;
+      for (const it of lines) {
+        const q = num(it.quantity), rev = (num(it.subtotal) || num(it.unitPrice) * q) * factor; units += q;
         const dr = dm[it.drugId]; const cost = (dr ? num(dr.unitPrice) : 0) * q; profit += rev - cost;
         const pn = it.drugName || "—"; prod[pn] = prod[pn] || { qty: 0, rev: 0, profit: 0 };
         prod[pn].qty += q; prod[pn].rev += rev; prod[pn].profit += rev - cost;
@@ -236,29 +242,39 @@ export default function render(outlet, ctx) {
 
   function financialTab() {
     const rs = rangeSales(), dm = drugMap();
-    let revenue = 0, cogs = 0, receivables = 0, cashSales = 0;
+    let revenue = 0, tax = 0, cogs = 0, creditTotals = 0, cashSales = 0;
     for (const s of rs) {
-      revenue += num(s.total);
-      if ((s.paymentMethod || "") === "credit") receivables += num(s.total);
+      revenue += num(s.total); tax += num(s.taxAmount);
+      if ((s.paymentMethod || "") === "credit") creditTotals += num(s.total);
       if ((s.paymentMethod || "") === "cash") cashSales += num(s.total);
       for (const it of parseItems(s)) { const dr = dm[it.drugId]; cogs += (dr ? num(dr.unitPrice) : 0) * num(it.quantity); }
     }
-    const returnsTotal = rangeReturns().reduce((a, r) => a + num(r.total), 0);
+    // Returns credit BOTH the refunded revenue AND the cost of the goods put back
+    // into stock — otherwise gross profit is understated by the returns' cost.
+    let returnsTotal = 0, returnsCogs = 0;
+    for (const r of rangeReturns()) {
+      returnsTotal += num(r.total);
+      for (const it of parseItems(r)) { const dr = dm[it.drugId]; returnsCogs += (dr ? num(dr.unitPrice) : 0) * num(it.quantity); }
+    }
     const netSales = revenue - returnsTotal;
-    const gross = netSales - cogs;
+    const netCogs = cogs - returnsCogs;                    // cost of goods actually sold (net of returns)
+    const gross = (netSales - tax) - netCogs;              // gross profit excludes collected tax (a liability)
     const exps = rangeExpenses();
     let totalExp = 0, cashExp = 0; const expByCat = {};
     for (const e of exps) { const a = num(e.amount); totalExp += a; if ((e.paymentMethod || "") === "cash") cashExp += a; expByCat[e.category || "Miscellaneous"] = (expByCat[e.category || "Miscellaneous"] || 0) + a; }
     const net = gross - totalExp;
-    const margin = revenue ? Math.round((net / revenue) * 100) + "%" : "—";
+    const margin = netSales ? Math.round((net / netSales) * 100) + "%" : "—";
+    // Outstanding credit = credit sales − payments already collected (net of returns' cash).
+    const creditPaid = payments.filter((p) => inDate(p)).reduce((a, p) => a + num(p.amount), 0);
+    const receivables = Math.max(0, creditTotals - creditPaid);
     const netCash = cashSales - cashExp;
 
     const kpis = [[t("rep.revenue"), money(revenue)], [t("rep.grossProfit"), money(gross)], [t("rep.expenses"), money(totalExp)], [t("rep.netProfit"), money(net)], [t("rep.netMargin"), margin]];
     current.title = t("rep.title") + " — " + t("rep.tabFinancial"); current.kpis = kpis;
-    current.csv = [[t("rep.metric"), t("rep.amount")], [t("rep.revenue"), revenue.toFixed(2)], [t("rep.cogs"), cogs.toFixed(2)], [t("rep.grossProfit"), gross.toFixed(2)], [t("rep.expenses"), totalExp.toFixed(2)], [t("rep.netProfit"), net.toFixed(2)], [t("rep.receivables"), receivables.toFixed(2)], [t("rep.cashSalesIn"), cashSales.toFixed(2)], [t("rep.cashExpOut"), cashExp.toFixed(2)], [t("rep.netCash"), netCash.toFixed(2)]];
+    current.csv = [[t("rep.metric"), t("rep.amount")], [t("rep.revenue"), revenue.toFixed(2)], [t("rep.cogs"), netCogs.toFixed(2)], [t("rep.grossProfit"), gross.toFixed(2)], [t("rep.expenses"), totalExp.toFixed(2)], [t("rep.netProfit"), net.toFixed(2)], [t("rep.receivables"), receivables.toFixed(2)], [t("rep.cashSalesIn"), cashSales.toFixed(2)], [t("rep.cashExpOut"), cashExp.toFixed(2)], [t("rep.netCash"), netCash.toFixed(2)]];
 
     const pl = table([{ label: t("rep.metric"), render: (r) => r[0] }, { label: t("rep.amount"), render: (r) => money(r[1]) }],
-      [[t("rep.revenue"), revenue], [t("rep.returns"), -returnsTotal], [t("rep.netSales"), netSales], [t("rep.cogs"), cogs], [t("rep.grossProfit"), gross], [t("rep.expenses"), -totalExp], [t("rep.netProfit"), net], [t("rep.receivables"), receivables]], {});
+      [[t("rep.revenue"), revenue], [t("rep.returns"), -returnsTotal], [t("rep.netSales"), netSales], [t("rep.cogs"), netCogs], [t("rep.grossProfit"), gross], [t("rep.expenses"), -totalExp], [t("rep.netProfit"), net], [t("rep.receivables"), receivables]], {});
     const catRows = Object.entries(expByCat).sort((a, b) => b[1] - a[1]);
     const expTable = table([{ label: t("rep.category"), render: (r) => r[0] }, { label: t("rep.amount"), render: (r) => money(r[1]) }], catRows, { empty: t("rep.noSalesRange") });
     const cashTable = table([{ label: t("rep.cashRecon"), render: (r) => r[0] }, { label: t("rep.amount"), render: (r) => money(r[1]) }],
