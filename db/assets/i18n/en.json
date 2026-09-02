@@ -30,6 +30,12 @@
   "trial.daysLeft": "Your free trial ends in {n} days.",
   "trial.endsToday": "Your free trial ends today.",
   "trial.chip": "Trial · {n}d left",
+  "trial.activateTitle": "Activate full access",
+  "trial.activateBtn": "Activate",
+  "trial.activateCodeLabel": "Activation code",
+  "trial.activateCodePh": "Enter your activation code",
+  "trial.activateWrong": "Incorrect activation code.",
+  "trial.activated": "Activated — full access unlocked.",
 
   "nav.dashboard": "Dashboard",
   "nav.drugs": "Drugs",

@@ -25,6 +25,12 @@
   "trial.daysLeft": "ستاسو د آزموینې موده په {n} ورځو کې پای ته رسیږي.",
   "trial.endsToday": "ستاسو د آزموینې موده نن پای ته رسیږي.",
   "trial.chip": "آزموینه · {n} ورځې پاتې",
+  "trial.activateTitle": "د بشپړ لاسرسي فعالول",
+  "trial.activateBtn": "فعالول",
+  "trial.activateCodeLabel": "د فعالولو کوډ",
+  "trial.activateCodePh": "د فعالولو کوډ دننه کړئ",
+  "trial.activateWrong": "د فعالولو کوډ ناسم دی.",
+  "trial.activated": "فعال شو — بشپړ لاسرسی خلاص شو.",
 
   "nav.dashboard": "ډشبورډ",
   "nav.drugs": "درمل",

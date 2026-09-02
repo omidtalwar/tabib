@@ -25,6 +25,12 @@
   "trial.daysLeft": "دورهٔ آزمایشی شما {n} روز دیگر پایان می‌یابد.",
   "trial.endsToday": "دورهٔ آزمایشی شما امروز پایان می‌یابد.",
   "trial.chip": "آزمایشی · {n} روز مانده",
+  "trial.activateTitle": "فعال‌سازی دسترسی کامل",
+  "trial.activateBtn": "فعال‌سازی",
+  "trial.activateCodeLabel": "کد فعال‌سازی",
+  "trial.activateCodePh": "کد فعال‌سازی را وارد کنید",
+  "trial.activateWrong": "کد فعال‌سازی نادرست است.",
+  "trial.activated": "فعال شد — دسترسی کامل باز شد.",
 
   "nav.dashboard": "داشبورد",
   "nav.drugs": "داروها",

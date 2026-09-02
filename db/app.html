@@ -98,8 +98,9 @@
     import { isConfigured, isOfflineMode } from "./assets/js/firebase.js";
     import { requirePharmacySession, logout, currentSession } from "./assets/js/session.js";
     import { startRouter, navigate, PAGES, allowedFor } from "./assets/js/router.js";
-    import { pharmacyRef, listOwnedPharmacies, getActivePharmacy, setActivePharmacy, setReadOnly, isReadOnly } from "./assets/js/repo.js";
+    import { pharmacyRef, listOwnedPharmacies, getActivePharmacy, setActivePharmacy, setReadOnly, isReadOnly, updatePharmacy } from "./assets/js/repo.js";
     import { ensureTrial, trialStatus, isExpired } from "./assets/js/trial.js";
+    import { formModal, toast } from "./assets/js/ui.js";
     import { initI18n, t, applyTranslations, setLocale, getLocale, LOCALE_LABELS } from "./assets/js/i18n.js";
     import { startAutoBackup } from "./assets/js/autobackup.js";
     import { onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
@@ -319,6 +320,22 @@
       // Trial / read-only banner + header chip. Reflects the pharmacy doc live,
       // so seeding, expiry, or a renewal (paidUntil set in Firestore) updates the
       // UI without a reload. Built lazily on first evaluation.
+      // Activation: entering the code flips the pharmacy to a paid/active status,
+      // which the live snapshot below picks up and unlocks instantly.
+      const ACTIVATION_CODE = "529189";
+      async function openActivate() {
+        const ok = await formModal({
+          title: t("trial.activateTitle"),
+          submitLabel: t("trial.activateBtn"),
+          fields: [{ name: "code", label: t("trial.activateCodeLabel"), type: "password", required: true, placeholder: t("trial.activateCodePh") }],
+          onSubmit: async (d) => {
+            if (String(d.code || "").trim() !== ACTIVATION_CODE) throw new Error(t("trial.activateWrong"));
+            await updatePharmacy(active, { subscriptionStatus: "active", activatedAt: new Date().toISOString() });
+          },
+        });
+        if (ok) toast(t("trial.activated"), { type: "ok" });
+      }
+
       let trialBanner = null, trialChip = null;
       function applyTrial(status) {
         const expired = isExpired(status);
@@ -330,14 +347,22 @@
           trialBanner.id = "trialBanner";
           outlet.parentNode.insertBefore(trialBanner, outlet);
         }
+        // Banner = message + an Activate button (shown on expiry and near-expiry).
+        const showBanner = (bg, color, border, msg) => {
+          trialBanner.style.cssText = `display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;background:${bg};color:${color};border-bottom:1px solid ${border};padding:10px 20px;font-size:13px;font-weight:600;text-align:center`;
+          const span = document.createElement("span");
+          span.textContent = msg;
+          const btn = document.createElement("button");
+          btn.textContent = t("trial.activateBtn");
+          btn.style.cssText = "padding:5px 14px;border-radius:8px;background:#0EA59B;color:#fff;font-weight:700;font-size:12px;border:0;cursor:pointer";
+          btn.addEventListener("click", openActivate);
+          trialBanner.replaceChildren(span, btn);
+          trialBanner.classList.remove("hidden");
+        };
         if (expired) {
-          trialBanner.style.cssText = "background:#fdecec;color:#a11116;border-bottom:1px solid #f4bcbc;padding:10px 20px;font-size:13px;font-weight:600;text-align:center";
-          trialBanner.textContent = t("trial.bannerExpired");
-          trialBanner.classList.remove("hidden");
+          showBanner("#fdecec", "#a11116", "#f4bcbc", t("trial.bannerExpired"));
         } else if (status.state === "trial" && status.daysLeft <= 3) {
-          trialBanner.style.cssText = "background:#fff7e6;color:#8a5a00;border-bottom:1px solid #f5d98a;padding:10px 20px;font-size:13px;font-weight:600;text-align:center";
-          trialBanner.textContent = status.daysLeft <= 1 ? t("trial.endsToday") : t("trial.daysLeft", { n: status.daysLeft });
-          trialBanner.classList.remove("hidden");
+          showBanner("#fff7e6", "#8a5a00", "#f5d98a", status.daysLeft <= 1 ? t("trial.endsToday") : t("trial.daysLeft", { n: status.daysLeft }));
         } else {
           trialBanner.classList.add("hidden");
         }
@@ -351,7 +376,9 @@
         if (trialChip) {
           if (status.state === "trial") {
             trialChip.textContent = status.daysLeft <= 1 ? t("trial.endsToday") : t("trial.chip", { n: status.daysLeft });
-            trialChip.style.cssText = "font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;" + (status.daysLeft <= 3 ? "background:#fff2d6;color:#8a5a00" : "background:#e6f5f3;color:#0A7F77");
+            trialChip.title = t("trial.activateTitle");
+            trialChip.style.cssText = "cursor:pointer;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;" + (status.daysLeft <= 3 ? "background:#fff2d6;color:#8a5a00" : "background:#e6f5f3;color:#0A7F77");
+            trialChip.onclick = openActivate;
             trialChip.classList.remove("hidden");
           } else {
             trialChip.classList.add("hidden");
