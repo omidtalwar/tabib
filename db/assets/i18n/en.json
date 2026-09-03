@@ -36,6 +36,7 @@
   "trial.activateCodePh": "Enter your activation code",
   "trial.activateWrong": "Incorrect activation code.",
   "trial.activated": "Activated — full access unlocked.",
+  "trial.blockedWrite": "Your trial has ended — activate to add, edit or delete.",
 
   "nav.dashboard": "Dashboard",
   "nav.drugs": "Drugs",

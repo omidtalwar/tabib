@@ -336,6 +336,18 @@
         if (ok) toast(t("trial.activated"), { type: "ok" });
       }
 
+      // Any write blocked by the trial read-only lock (e.g. deleting/editing a
+      // drug after the trial ends) surfaces a clear prompt + the Activate dialog,
+      // instead of silently doing nothing.
+      addEventListener("unhandledrejection", (ev) => {
+        const r = ev.reason;
+        if (r && (r.code === "trial-expired" || r.message === "trial-expired")) {
+          ev.preventDefault();
+          toast(t("trial.blockedWrite"), { type: "warn" });
+          openActivate();
+        }
+      });
+
       let trialBanner = null, trialChip = null;
       function applyTrial(status) {
         const expired = isExpired(status);

@@ -31,6 +31,7 @@
   "trial.activateCodePh": "د فعالولو کوډ دننه کړئ",
   "trial.activateWrong": "د فعالولو کوډ ناسم دی.",
   "trial.activated": "فعال شو — بشپړ لاسرسی خلاص شو.",
+  "trial.blockedWrite": "ستاسو آزموینه پای ته رسېدلې — د زیاتولو، سمولو یا ړنګولو لپاره یې فعال کړئ.",
 
   "nav.dashboard": "ډشبورډ",
   "nav.drugs": "درمل",

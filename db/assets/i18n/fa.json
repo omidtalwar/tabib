@@ -31,6 +31,7 @@
   "trial.activateCodePh": "کد فعال‌سازی را وارد کنید",
   "trial.activateWrong": "کد فعال‌سازی نادرست است.",
   "trial.activated": "فعال شد — دسترسی کامل باز شد.",
+  "trial.blockedWrite": "دورهٔ آزمایشی به پایان رسیده — برای افزودن، ویرایش یا حذف، فعال‌سازی کنید.",
 
   "nav.dashboard": "داشبورد",
   "nav.drugs": "داروها",
