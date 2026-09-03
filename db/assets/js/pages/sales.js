@@ -202,8 +202,8 @@ export default function render(outlet, ctx) {
         el("thead", {}, el("tr", {}, [t("sales.cDrug"), t("sales.cQty"), t("sales.cPrice"), t("sales.cSubtotal"), ""].map((h) => el("th", {}, h)))),
         el("tbody", {}, cart.map((c, i) => el("tr", {}, [
           el("td", {}, c.drugName),
-          el("td", {}, el("input", { type: "number", min: "1", value: String(c.quantity), class: "field w-20 py-1",
-            onchange: (e) => { c.quantity = Math.max(1, Number(e.target.value) || 1); drawCart(); } })),
+          el("td", {}, el("input", { type: "number", min: "0.5", step: "0.5", value: String(c.quantity), class: "field w-20 py-1",
+            onchange: (e) => { c.quantity = Math.max(0.5, Number(e.target.value) || 0.5); drawCart(); } })),
           el("td", {}, el("input", { type: "number", min: "0", step: "0.01", value: String(c.unitPrice), class: "field w-20 py-1",
             onchange: (e) => { c.unitPrice = Math.max(0, Number(e.target.value) || 0); drawCart(); } })),
           el("td", {}, money(c.unitPrice * c.quantity)),

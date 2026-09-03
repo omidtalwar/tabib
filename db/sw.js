@@ -10,7 +10,7 @@
  *
  * Bump CACHE_VERSION to force clients onto fresh assets.
  */
-const CACHE_VERSION = "tabib-rx-v50";
+const CACHE_VERSION = "tabib-rx-v51";
 
 // Same-origin shell to precache so the portal opens offline after install.
 const SHELL = [
