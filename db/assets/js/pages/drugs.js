@@ -171,9 +171,9 @@ export default function render(outlet, ctx) {
   }
 
   async function remove(d) {
-    if (!(await confirmDialog(t("drugs.removeConfirm", { name: d.name }), { confirmLabel: t("common.remove"), danger: true }))) return;
-    // Optimistically drop it from the visible list immediately so the delete
-    // feels instant online AND offline; the live watch confirms it a moment later.
+    // Delete directly — no confirmation dialog. Optimistically drop it from the
+    // visible list immediately so it feels instant online AND offline; the live
+    // watch confirms a moment later. If the write fails, put it back + show why.
     const id = d.firestoreId || d.id;
     const prev = Array.isArray(drugs) ? drugs : null;
     if (prev) { drugs = prev.filter((x) => (x.firestoreId || x.id) !== id); paint(); }
