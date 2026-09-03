@@ -172,8 +172,20 @@ export default function render(outlet, ctx) {
 
   async function remove(d) {
     if (!(await confirmDialog(t("drugs.removeConfirm", { name: d.name }), { confirmLabel: t("common.remove"), danger: true }))) return;
-    await commitLocal(softDelete(pid, "drugs", d.firestoreId || d.id));
-    toast(t("drugs.removed"), { type: "ok" });
+    // Optimistically drop it from the visible list immediately so the delete
+    // feels instant online AND offline; the live watch confirms it a moment later.
+    const id = d.firestoreId || d.id;
+    const prev = Array.isArray(drugs) ? drugs : null;
+    if (prev) { drugs = prev.filter((x) => (x.firestoreId || x.id) !== id); paint(); }
+    try {
+      await commitLocal(softDelete(pid, "drugs", id));
+      toast(t("drugs.removed"), { type: "ok" });
+    } catch (e) {
+      if (prev) { drugs = prev; paint(); }   // write failed → put it back
+      // Trial lock → let the global handler prompt to activate; else show why.
+      if (e && (e.code === "trial-expired" || e.message === "trial-expired")) throw e;
+      toast((e && e.message) || t("common.couldntSave"), { type: "error" });
+    }
   }
 
   async function adjust(d) {
